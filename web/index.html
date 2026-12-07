@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#060e18">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>GRIB Alto Adriatico</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root{
+    --navy:#060e18; --pannello:rgba(10,22,36,.92); --bordo:#1d3247;
+    --teal:#2BD9C4; --amber:#FFC24B; --coral:#FF6B6B; --testo:#e6eef6; --tenue:#8aa0b5;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--navy);color:var(--testo);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+  #mappa{position:fixed;inset:0;background:var(--navy)}
+  .leaflet-container{background:var(--navy)}
+  .leaflet-control-attribution{background:rgba(6,14,24,.7)!important;color:var(--tenue)!important;font-size:10px}
+  .leaflet-control-attribution a{color:var(--tenue)!important}
+
+  /* testata */
+  #testa{position:fixed;top:0;left:0;right:0;z-index:1000;display:flex;align-items:center;gap:.6em;
+    padding:calc(env(safe-area-inset-top) + .5em) .8em .5em;background:linear-gradient(var(--pannello),rgba(10,22,36,.75))}
+  #testa h1{font-size:1.02em;margin:0;font-weight:650;letter-spacing:.01em;white-space:nowrap}
+  #corse{font-size:.78em;color:var(--tenue);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .btn{background:transparent;border:1px solid var(--bordo);color:var(--testo);border-radius:9px;
+    padding:.42em .7em;font-size:.88em;text-decoration:none;cursor:pointer;line-height:1}
+  .btn:active{background:#12263a}
+
+  /* pannello in basso */
+  #basso{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--pannello);
+    border-top:1px solid var(--bordo);padding:.55em .7em calc(env(safe-area-inset-bottom) + .6em)}
+  #strati{display:flex;gap:.4em;overflow-x:auto;padding-bottom:.5em;scrollbar-width:none}
+  #strati::-webkit-scrollbar{display:none}
+  .chip{flex:none;border:1px solid var(--bordo);background:transparent;color:var(--testo);border-radius:999px;
+    padding:.45em .85em;font-size:.95em;cursor:pointer}
+  .chip.on{background:var(--teal);border-color:var(--teal);color:#04131a;font-weight:650}
+  #tempo{display:flex;align-items:center;gap:.5em}
+  #ora{min-width:8.6em;font-size:1.02em;font-weight:650;color:var(--amber);white-space:nowrap}
+  #ora small{display:block;font-size:.72em;font-weight:400;color:var(--tenue)}
+  #cursore{flex:1;accent-color:var(--teal);height:2em}
+  .tondo{width:2.4em;height:2.4em;border-radius:50%;border:1px solid var(--bordo);background:transparent;
+    color:var(--testo);font-size:1em;cursor:pointer;flex:none}
+  #legenda{display:flex;align-items:center;gap:.5em;margin-top:.45em;font-size:.78em;color:var(--tenue)}
+  #barra{flex:1;height:.6em;border-radius:4px}
+  #scala{position:relative;height:1.1em;margin-top:.15em}
+  #scala span{position:absolute;transform:translateX(-50%)}
+  #scala span:first-child{transform:none} #scala span:last-child{transform:translateX(-100%)}
+  #nota{font-size:.8em;color:var(--coral);min-height:0}
+
+  /* popup */
+  .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--pannello);color:var(--testo);border:1px solid var(--bordo)}
+  .leaflet-popup-content{margin:.7em .9em;font-size:.92em;line-height:1.45}
+  .leaflet-popup-content table{border-collapse:collapse}
+  .leaflet-popup-content td{padding:.08em .5em .08em 0}
+  .leaflet-popup-content td:first-child{color:var(--tenue)}
+  .leaflet-popup-content b{color:var(--amber)}
+  .leaflet-container a.leaflet-popup-close-button{color:var(--tenue)}
+
+  #attesa{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;
+    background:var(--navy);color:var(--tenue);font-size:1em;text-align:center;padding:2em}
+  .leaflet-top{top:calc(env(safe-area-inset-top) + 3.3em)}
+  .leaflet-control-zoom{display:none}
+  @media (min-width:800px){
+    .leaflet-control-zoom{display:block}
+    #basso{left:50%;right:auto;transform:translateX(-50%);width:720px;bottom:.8em;border:1px solid var(--bordo);border-radius:14px}
+  }
+</style>
+</head>
+<body>
+<div id="mappa"></div>
+
+<div id="testa">
+  <h1>GRIB Alto Adriatico</h1>
+  <div id="corse"></div>
+  <button class="btn" id="aggiorna" title="Scarica di nuovo i dati">&#x21bb;</button>
+  <a class="btn" href="file.html">File</a>
+</div>
+
+<div id="basso">
+  <div id="strati"></div>
+  <div id="tempo">
+    <button class="tondo" id="indietro" aria-label="Ora precedente">&#x2039;</button>
+    <div id="ora"></div>
+    <input type="range" id="cursore" min="0" max="0" value="0" aria-label="Ora di previsione">
+    <button class="tondo" id="avanti" aria-label="Ora successiva">&#x203a;</button>
+    <button class="tondo" id="play" aria-label="Animazione">&#x25b6;</button>
+  </div>
+  <div id="legenda"><span id="unita"></span><div style="flex:1"><div id="barra"></div><div id="scala"></div></div></div>
+  <div id="nota"></div>
+</div>
+
+<div id="attesa">Carico i dati&hellip;</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+"use strict";
+/* ======================================================================
+   1. LETTORE GRIB2
+   Gestisce quello che produce grib_adriatico.py: griglia regolare lat/lon
+   (template 3.0), prodotti 4.0 / 4.8, compressione semplice (5.0), bitmap.
+   ====================================================================== */
+const GRIB = (() => {
+  const u = (b, o, n) => { let v = 0; for (let i = 0; i < n; i++) v = v * 256 + b[o + i]; return v; };
+  // gli interi con segno in GRIB2 usano il bit piu' alto come segno (non complemento a due)
+  const s = (b, o, n) => { const v = u(b, o, n), m = 2 ** (8 * n - 1); return v >= m ? -(v - m) : v; };
+  const data = (b, o) => Date.UTC(u(b, o, 2), b[o + 2] - 1, b[o + 3], b[o + 4], b[o + 5], b[o + 6]);
+  const UNITA_TEMPO = { 0: 60e3, 1: 3600e3, 2: 86400e3, 10: 3 * 3600e3, 11: 6 * 3600e3, 12: 12 * 3600e3, 13: 1e3 };
+
+  function leggiMessaggio(b, p0) {
+    const lungTot = u(b, p0 + 8, 8);
+    const msg = { disciplina: b[p0 + 6] };
+    let p = p0 + 16, griglia, pack, bitmap = null, dati;
+    while (p < p0 + lungTot - 4) {
+      const L = u(b, p, 4), sez = b[p + 4];
+      if (sez === 1) msg.rif = data(b, p + 12);
+      else if (sez === 3) {
+        const tpl = u(b, p + 12, 2);
+        if (tpl !== 0) throw new Error("griglia non supportata: 3." + tpl);
+        griglia = { ni: u(b, p + 30, 4), nj: u(b, p + 34, 4),
+          la1: s(b, p + 46, 4) / 1e6, lo1: s(b, p + 50, 4) / 1e6,
+          la2: s(b, p + 55, 4) / 1e6, lo2: s(b, p + 59, 4) / 1e6,
+          di: u(b, p + 63, 4) / 1e6, dj: u(b, p + 67, 4) / 1e6, scan: b[p + 71] };
+      } else if (sez === 4) {
+        const tpl = u(b, p + 7, 2);
+        msg.categoria = b[p + 9]; msg.numero = b[p + 10];
+        const unita = UNITA_TEMPO[b[p + 17]] ?? 3600e3;
+        msg.validita = msg.rif + s(b, p + 18, 4) * unita;
+        if (tpl === 8) msg.validita = data(b, p + 34);       // fine dell'intervallo statistico
+      } else if (sez === 5) {
+        const tpl = u(b, p + 9, 2);
+        if (tpl !== 0) throw new Error("compressione non supportata: 5." + tpl);
+        const dv = new DataView(b.buffer, b.byteOffset + p + 11, 4);
+        pack = { n: u(b, p + 5, 4), R: dv.getFloat32(0, false), E: s(b, p + 15, 2), D: s(b, p + 17, 2), bit: b[p + 19] };
+      } else if (sez === 6) {
+        if (b[p + 5] === 0) bitmap = { o: p + 6 };
+      } else if (sez === 7) dati = p + 5;
+      p += L;
+    }
+    const N = griglia.ni * griglia.nj, val = new Float32Array(N);
+    const f2 = 2 ** pack.E, f10 = 10 ** -pack.D;
+    let bp = dati * 8, k = 0;
+    for (let i = 0; i < N; i++) {
+      if (bitmap && !((b[bitmap.o + (i >> 3)] >> (7 - (i & 7))) & 1)) { val[i] = NaN; continue; }
+      let x = 0;
+      for (let j = 0; j < pack.bit; j++, bp++) x = x * 2 + ((b[bp >> 3] >> (7 - (bp & 7))) & 1);
+      val[i] = (pack.R + x * f2) * f10; k++;
+    }
+    // porta la griglia sempre da sud a nord, da ovest a est
+    if (!(griglia.scan & 0x40)) {
+      for (let r = 0; r < griglia.nj >> 1; r++) {
+        const a = r * griglia.ni, z = (griglia.nj - 1 - r) * griglia.ni;
+        for (let c = 0; c < griglia.ni; c++) { const t = val[a + c]; val[a + c] = val[z + c]; val[z + c] = t; }
+      }
+      [griglia.la1, griglia.la2] = [griglia.la2, griglia.la1];
+    }
+    if (griglia.lo1 > 180) griglia.lo1 -= 360;
+    msg.griglia = griglia; msg.valori = val;
+    return { msg, fine: p0 + lungTot };
+  }
+
+  function leggi(buffer) {
+    const b = new Uint8Array(buffer), out = [];
+    let p = 0;
+    while (p < b.length - 16) {
+      if (b[p] !== 71 || b[p + 1] !== 82 || b[p + 2] !== 73 || b[p + 3] !== 66) { p++; continue; }   // "GRIB"
+      const r = leggiMessaggio(b, p); out.push(r.msg); p = r.fine;
+    }
+    return out;
+  }
+  return { leggi };
+})();
+
+/* ======================================================================
+   2. DATI: campi per nome e ora, grandezze derivate
+   ====================================================================== */
+const KN = 1.943844;
+const D = { campi: {}, tempi: [], info: null };
+
+function valoreIn(c, lat, lon) {       // interpolazione bilineare, NaN fuori griglia
+  const g = c.griglia, x = (lon - g.lo1) / g.di, y = (lat - g.la1) / g.dj;
+  if (x < 0 || y < 0 || x > g.ni - 1 || y > g.nj - 1) return NaN;
+  const i = Math.min(Math.floor(x), g.ni - 2), j = Math.min(Math.floor(y), g.nj - 2);
+  const fx = x - i, fy = y - j, v = c.valori, n = g.ni;
+  const a = v[j * n + i], b = v[j * n + i + 1], cc = v[(j + 1) * n + i], d = v[(j + 1) * n + i + 1];
+  if (Number.isNaN(a + b + cc + d)) {          // vicino alla costa: punto valido piu' vicino
+    const p = [[a, (1 - fx) * (1 - fy)], [b, fx * (1 - fy)], [cc, (1 - fx) * fy], [d, fx * fy]].filter(q => !Number.isNaN(q[0]));
+    if (!p.length) return NaN;
+    p.sort((q, r) => r[1] - q[1]); return p[0][0];
+  }
+  return a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + cc * (1 - fx) * fy + d * fx * fy;
+}
+const campo = (nome, t) => D.campi[nome]?.get(t);
+
+function preparaDati(messaggi, nomi) {
+  D.campi = {};
+  messaggi.forEach((m, i) => {
+    const n = nomi[i] || `${m.disciplina}.${m.categoria}.${m.numero}`;
+    (D.campi[n] ??= new Map()).set(m.validita, m);
+  });
+  // pioggia: da cumulata a intensita' oraria (mm/h)
+  const tp = D.campi.tp || D.campi.tpfa || D.campi.TOT_PREC;
+  if (tp) {
+    const ts = [...tp.keys()].sort((a, b) => a - b), mappa = new Map();
+    ts.forEach((t, k) => {
+      const m = tp.get(t), v = new Float32Array(m.valori.length);
+      if (k > 0) {
+        const p = tp.get(ts[k - 1]), ore = (t - ts[k - 1]) / 3600e3;
+        for (let i = 0; i < v.length; i++) v[i] = Math.max(0, (m.valori[i] - p.valori[i]) / ore);
+      }
+      mappa.set(t, { griglia: m.griglia, valori: v });
+    });
+    D.campi.pioggia = mappa;
+  }
+  const tutti = new Set();
+  Object.values(D.campi).forEach(mp => mp.forEach((_, t) => tutti.add(t)));
+  D.tempi = [...tutti].sort((a, b) => a - b);
+}
+
+/* ======================================================================
+   3. STRATI (cosa si disegna e con che colori)
+   ====================================================================== */
+// scale di colore: [valore, [r,g,b]]
+const SCALA_VENTO = [[0,[40,70,140]],[5,[40,120,200]],[10,[50,190,170]],[15,[120,210,80]],[20,[240,210,60]],
+  [25,[250,140,40]],[30,[235,60,50]],[40,[200,40,140]],[50,[140,50,190]]];
+const SCALA_ONDA = [[0,[30,60,120]],[0.25,[40,110,190]],[0.5,[50,170,200]],[1,[90,200,140]],[1.5,[210,210,70]],
+  [2,[245,150,40]],[3,[230,60,50]],[4,[190,40,140]],[6,[130,50,190]]];
+const SCALA_PRESS = [[990,[120,60,170]],[1000,[60,100,190]],[1010,[50,160,170]],[1015,[90,180,110]],
+  [1020,[200,190,80]],[1030,[230,130,60]],[1040,[220,70,60]]];
+const SCALA_PIOGGIA = [[0,[0,0,0]],[0.1,[60,120,200]],[0.5,[50,170,220]],[1,[60,200,140]],[2,[200,210,60]],
+  [5,[245,140,40]],[10,[230,50,50]],[20,[190,40,160]]];
+const SCALA_NUVOLE = [[0,[0,0,0]],[20,[90,100,115]],[60,[160,170,180]],[100,[225,230,235]]];
+const SCALA_TEMP = [[-10,[110,60,180]],[0,[60,110,210]],[10,[50,180,190]],[18,[110,200,100]],[25,[240,200,60]],
+  [32,[240,110,40]],[40,[200,40,50]]];
+
+const STRATI = [
+  { id: "vento", nome: "Vento", unita: "kn", scala: SCALA_VENTO, ticks: [0, 10, 20, 30, 40, 50],
+    valore: (t, la, lo) => { const u = campo("10u", t), v = campo("10v", t);
+      return u && v ? Math.hypot(valoreIn(u, la, lo), valoreIn(v, la, lo)) * KN : NaN; },
+    disponibile: t => campo("10u", t), barbe: true },
+  { id: "raffiche", nome: "Raffiche", unita: "kn", scala: SCALA_VENTO, ticks: [0, 10, 20, 30, 40, 50],
+    valore: (t, la, lo) => { const c = campo("max_i10fg", t) || campo("i10fg", t) || campo("VMAX_10M", t);
+      return c ? valoreIn(c, la, lo) * KN : NaN; },
+    disponibile: t => campo("max_i10fg", t) || campo("i10fg", t) || campo("VMAX_10M", t), barbe: true },
+  { id: "pressione", nome: "Pressione", unita: "hPa", scala: SCALA_PRESS, ticks: [990, 1000, 1010, 1020, 1030, 1040], alfa: .35,
+    valore: (t, la, lo) => { const c = campo("prmsl", t) || campo("PMSL", t); return c ? valoreIn(c, la, lo) / 100 : NaN; },
+    disponibile: t => campo("prmsl", t) || campo("PMSL", t), isobare: true },
+  { id: "pioggia", nome: "Pioggia", unita: "mm/h", scala: SCALA_PIOGGIA, ticks: [0, 1, 2, 5, 10, 20], trasparenteSotto: 0.05,
+    valore: (t, la, lo) => { const c = campo("pioggia", t); return c ? valoreIn(c, la, lo) : NaN; },
+    disponibile: t => campo("pioggia", t) },
+  { id: "onde", nome: "Onde", unita: "m", scala: SCALA_ONDA, ticks: [0, 0.5, 1, 2, 3, 4, 6],
+    valore: (t, la, lo) => { const c = campo("swh", t); return c ? valoreIn(c, la, lo) : NaN; },
+    disponibile: t => campo("swh", t), frecce: "mwd" },
+  { id: "marevento", nome: "Mare vento", unita: "m", scala: SCALA_ONDA, ticks: [0, 0.5, 1, 2, 3, 4, 6],
+    valore: (t, la, lo) => { const c = campo("shww", t); return c ? valoreIn(c, la, lo) : NaN; },
+    disponibile: t => campo("shww", t), frecce: "wvdir" },
+  { id: "swell", nome: "Onda lunga", unita: "m", scala: SCALA_ONDA, ticks: [0, 0.5, 1, 2, 3, 4, 6],
+    valore: (t, la, lo) => { const c = campo("shts", t); return c ? valoreIn(c, la, lo) : NaN; },
+    disponibile: t => campo("shts", t), frecce: "swdir" },
+  { id: "nuvole", nome: "Nuvole", unita: "%", scala: SCALA_NUVOLE, ticks: [0, 25, 50, 75, 100], trasparenteSotto: 5,
+    valore: (t, la, lo) => { const c = campo("CLCT", t) || campo("tcc", t); return c ? valoreIn(c, la, lo) : NaN; },
+    disponibile: t => campo("CLCT", t) || campo("tcc", t) },
+  { id: "temperatura", nome: "Temperatura", unita: "°C", scala: SCALA_TEMP, ticks: [-10, 0, 10, 20, 30, 40],
+    valore: (t, la, lo) => { const c = campo("2t", t); return c ? valoreIn(c, la, lo) - 273.15 : NaN; },
+    disponibile: t => campo("2t", t) },
+];
+
+function colore(scala, v) {
+  if (v <= scala[0][0]) return scala[0][1];
+  for (let i = 1; i < scala.length; i++) {
+    if (v <= scala[i][0]) {
+      const [a, ca] = scala[i - 1], [b, cb] = scala[i], f = (v - a) / (b - a);
+      return [0, 1, 2].map(k => ca[k] + (cb[k] - ca[k]) * f);
+    }
+  }
+  return scala[scala.length - 1][1];
+}
+
+/* ======================================================================
+   4. DISEGNO SULLA MAPPA
+   ====================================================================== */
+const S = { strato: STRATI[0], indice: 0 };
+try { const s = localStorage.getItem("grib-strato"); if (s) S.strato = STRATI.find(x => x.id === s) || S.strato; } catch (e) {}
+
+const mappa = L.map("mappa", { zoomControl: false, attributionControl: false, minZoom: 6, maxZoom: 12, zoomSnap: 0.25 })
+  .setView([44.8, 13.4], 8);
+L.control.attribution({ position: "topright", prefix: false }).addTo(mappa);
+L.control.zoom({ position: "topleft" }).addTo(mappa);
+L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+  subdomains: "abcd", maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a> · Dati DWD'
+}).addTo(mappa);
+
+const Strato = L.Layer.extend({
+  onAdd(m) {
+    this._c = L.DomUtil.create("canvas", "leaflet-zoom-hide");
+    this._c.style.pointerEvents = "none";
+    m.getPanes().overlayPane.appendChild(this._c);
+    m.on("moveend zoomend resize", this.disegna, this);
+    this.disegna();
+  },
+  onRemove(m) { this._c.remove(); m.off("moveend zoomend resize", this.disegna, this); },
+  disegna() {
+    const m = mappa, sz = m.getSize(), dpr = Math.min(window.devicePixelRatio || 1, 2), c = this._c;
+    L.DomUtil.setPosition(c, m.containerPointToLayerPoint([0, 0]));
+    c.width = sz.x * dpr; c.height = sz.y * dpr; c.style.width = sz.x + "px"; c.style.height = sz.y + "px";
+    const ctx = c.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, sz.x, sz.y);
+    const t = D.tempi[S.indice], st = S.strato;
+    if (t === undefined || !st.disponibile(t)) return;
+
+    // campo colorato: celle da 4 px, colore interpolato
+    const passo = 4, alfa = st.alfa ?? .55;
+    const img = ctx.createImageData(Math.ceil(sz.x / passo), Math.ceil(sz.y / passo));
+    let k = 0;
+    for (let y = 0; y < sz.y; y += passo) {
+      const la = m.containerPointToLatLng([0, y + passo / 2]).lat;
+      for (let x = 0; x < sz.x; x += passo, k += 4) {
+        const lo = m.containerPointToLatLng([x + passo / 2, 0]).lng;
+        const v = st.valore(t, la, lo);
+        if (Number.isNaN(v) || (st.trasparenteSotto !== undefined && v < st.trasparenteSotto)) continue;
+        const col = colore(st.scala, v);
+        img.data[k] = col[0]; img.data[k + 1] = col[1]; img.data[k + 2] = col[2]; img.data[k + 3] = 255 * alfa;
+      }
+    }
+    const tmp = document.createElement("canvas"); tmp.width = img.width; tmp.height = img.height;
+    tmp.getContext("2d").putImageData(img, 0, 0);
+    ctx.imageSmoothingEnabled = true; ctx.drawImage(tmp, 0, 0, img.width * passo, img.height * passo);
+
+    if (st.barbe) disegnaBarbe(ctx, t, sz);
+    if (st.frecce) disegnaFrecce(ctx, t, sz, st);
+    if (st.isobare) disegnaIsobare(ctx, t, sz);
+  }
+});
+
+function griglia_schermo(sz, passo, f) {
+  for (let y = passo * .6; y < sz.y; y += passo)
+    for (let x = passo * .6; x < sz.x; x += passo) {
+      const ll = mappa.containerPointToLatLng([x, y]); f(x, y, ll.lat, ll.lng);
+    }
+}
+
+function disegnaBarbe(ctx, t, sz) {
+  const cu = campo("10u", t), cv = campo("10v", t); if (!cu || !cv) return;
+  ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 1.3; ctx.lineCap = "round";
+  griglia_schermo(sz, 46, (x, y, la, lo) => {
+    const u = valoreIn(cu, la, lo), v = valoreIn(cv, la, lo); if (Number.isNaN(u + v)) return;
+    barba(ctx, x, y, Math.hypot(u, v) * KN, Math.atan2(-u, -v));
+  });
+}
+
+// barba meteorologica: l'asta punta da dove viene il vento; 50 kn triangolo, 10 kn tratto, 5 kn mezzo tratto
+function barba(ctx, x, y, kn, da) {
+  if (kn < 2.5) { ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.stroke(); return; }
+  const sx = Math.sin(da), sy = -Math.cos(da), px = -sy, py = sx, L = 20, f = 9;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + sx * L, y + sy * L); ctx.stroke();
+  let r = Math.round(kn / 5) * 5, d = L;
+  while (r >= 50) {
+    ctx.beginPath(); ctx.moveTo(x + sx * d, y + sy * d); ctx.lineTo(x + sx * (d - 3) + px * f, y + sy * (d - 3) + py * f);
+    ctx.lineTo(x + sx * (d - 6), y + sy * (d - 6)); ctx.fill(); d -= 7; r -= 50;
+  }
+  while (r >= 10) {
+    ctx.beginPath(); ctx.moveTo(x + sx * d, y + sy * d); ctx.lineTo(x + sx * (d + 2.5) + px * f, y + sy * (d + 2.5) + py * f);
+    ctx.stroke(); d -= 3.6; r -= 10;
+  }
+  if (r >= 5) {
+    if (d === L) d -= 3.6;
+    ctx.beginPath(); ctx.moveTo(x + sx * d, y + sy * d); ctx.lineTo(x + sx * (d + 1.3) + px * f / 2, y + sy * (d + 1.3) + py * f / 2);
+    ctx.stroke();
+  }
+}
+
+// frecce delle onde: puntano verso dove va l'onda; lunghezza legata all'altezza
+function disegnaFrecce(ctx, t, sz, st) {
+  const cd = campo(st.frecce, t); if (!cd) return;
+  ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 1.4; ctx.lineCap = "round";
+  griglia_schermo(sz, 40, (x, y, la, lo) => {
+    const dir = valoreIn(cd, la, lo), h = st.valore(t, la, lo); if (Number.isNaN(dir + h)) return;
+    const a = (dir + 180) * Math.PI / 180, sx = Math.sin(a), sy = -Math.cos(a), L = 8 + Math.min(h, 4) * 4;
+    const x0 = x - sx * L / 2, y0 = y - sy * L / 2, x1 = x + sx * L / 2, y1 = y + sy * L / 2;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+    ctx.moveTo(x1, y1); ctx.lineTo(x1 - sx * 5 - sy * 3.5, y1 - sy * 5 + sx * 3.5);
+    ctx.moveTo(x1, y1); ctx.lineTo(x1 - sx * 5 + sy * 3.5, y1 - sy * 5 - sx * 3.5); ctx.stroke();
+  });
+}
+
+// isobare ogni 2 hPa (marching squares sulla griglia del modello)
+function disegnaIsobare(ctx, t, sz) {
+  const c = campo("prmsl", t) || campo("PMSL", t); if (!c) return;
+  const g = c.griglia, v = c.valori, n = g.ni;
+  let mn = Infinity, mx = -Infinity; for (const x of v) if (!Number.isNaN(x)) { mn = Math.min(mn, x); mx = Math.max(mx, x); }
+  const pt = (i, j) => mappa.latLngToContainerPoint([g.la1 + j * g.dj, g.lo1 + i * g.di]);
+  ctx.strokeStyle = "rgba(255,255,255,.75)"; ctx.lineWidth = 1.2; ctx.font = "600 11px sans-serif";
+  let colonna = sz.x * .38;
+  for (let liv = Math.ceil(mn / 200) * 200; liv <= mx; liv += 200) {
+    let etichetta = null;
+    ctx.beginPath();
+    for (let j = 0; j < g.nj - 1; j++) for (let i = 0; i < n - 1; i++) {
+      const q = [v[j * n + i], v[j * n + i + 1], v[(j + 1) * n + i + 1], v[(j + 1) * n + i]];
+      const vert = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]], tagli = [];
+      for (let e = 0; e < 4; e++) {
+        const a = q[e], b = q[(e + 1) % 4];
+        if ((a < liv) !== (b < liv)) {
+          const f = (liv - a) / (b - a), A = vert[e], B = vert[(e + 1) % 4];
+          tagli.push(pt(A[0] + (B[0] - A[0]) * f, A[1] + (B[1] - A[1]) * f));
+        }
+      }
+      for (let k = 0; k + 1 < tagli.length; k += 2) {
+        const a = tagli[k];
+        ctx.moveTo(a.x, a.y); ctx.lineTo(tagli[k + 1].x, tagli[k + 1].y);
+        if (a.y > 80 && a.y < sz.y - 190 && a.x > 20 && a.x < sz.x - 50) {
+          const dist = Math.abs(a.x - colonna);
+          if (!etichetta || dist < etichetta.d) etichetta = { x: a.x, y: a.y, d: dist };
+        }
+      }
+    }
+    ctx.stroke();
+    if (etichetta) {
+      const txt = String(Math.round(liv / 100)), w = ctx.measureText(txt).width;
+      ctx.fillStyle = "rgba(6,14,24,.75)"; ctx.fillRect(etichetta.x - w / 2 - 3, etichetta.y - 8, w + 6, 15);
+      ctx.fillStyle = "#fff"; ctx.fillText(txt, etichetta.x - w / 2, etichetta.y + 4);
+    }
+    colonna = colonna < sz.x / 2 ? sz.x * .62 : sz.x * .38;
+  }
+}
+
+const strato = new Strato().addTo(mappa);
+
+/* ======================================================================
+   5. INTERFACCIA
+   ====================================================================== */
+const $ = id => document.getElementById(id);
+const fmtOra = t => new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", weekday: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(t);
+const cardinale = g => ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSO","SO","OSO","O","ONO","NO","NNO"][Math.round(((g % 360) + 360) % 360 / 22.5) % 16];
+
+function costruisciStrati() {
+  const box = $("strati"); box.innerHTML = "";
+  STRATI.filter(st => D.tempi.some(t => st.disponibile(t))).forEach(st => {
+    const b = document.createElement("button");
+    b.className = "chip" + (st === S.strato ? " on" : ""); b.textContent = st.nome;
+    b.onclick = () => { S.strato = st; try { localStorage.setItem("grib-strato", st.id); } catch (e) {}
+      [...box.children].forEach(x => x.classList.toggle("on", x === b)); aggiorna(); };
+    box.appendChild(b);
+  });
+}
+
+function legenda() {
+  const st = S.strato, a = st.ticks[0], z = st.ticks[st.ticks.length - 1], stop = [];
+  for (let i = 0; i <= 20; i++) { const v = a + (z - a) * i / 20, c = colore(st.scala, v); stop.push(`rgb(${c.map(Math.round)}) ${i * 5}%`); }
+  $("barra").style.background = `linear-gradient(90deg,${stop.join(",")})`;
+  $("scala").innerHTML = st.ticks.map(x => `<span style="left:${(x - a) / (z - a) * 100}%">${x}</span>`).join("");
+  $("unita").textContent = st.unita;
+}
+
+function aggiorna() {
+  const t = D.tempi[S.indice];
+  $("cursore").value = S.indice;
+  if (t !== undefined) {
+    const ore = Math.round((t - Date.now()) / 3600e3);
+    $("ora").innerHTML = fmtOra(t) + `<small>${ore >= 0 ? "tra " + ore : Math.abs(ore) + " fa"} h · ora italiana</small>`;
+  }
+  $("nota").textContent = t !== undefined && !S.strato.disponibile(t)
+    ? `${S.strato.nome}: nessun dato per quest'ora (le onde arrivano a +78 h)` : "";
+  legenda(); strato.disegna();
+  if (popup.isOpen()) mostraPunto(popup.getLatLng());
+}
+
+$("cursore").oninput = e => { S.indice = +e.target.value; aggiorna(); };
+$("indietro").onclick = () => { S.indice = Math.max(0, S.indice - 1); aggiorna(); };
+$("avanti").onclick = () => { S.indice = Math.min(D.tempi.length - 1, S.indice + 1); aggiorna(); };
+let timer = null;
+$("play").onclick = () => {
+  if (timer) { clearInterval(timer); timer = null; $("play").innerHTML = "&#x25b6;"; return; }
+  $("play").innerHTML = "&#x275a;&#x275a;";
+  timer = setInterval(() => { S.indice = (S.indice + 1) % D.tempi.length; aggiorna(); }, 650);
+};
+$("aggiorna").onclick = () => carica(true);
+
+// tocco sulla mappa: tutti i valori del punto
+const popup = L.popup({ maxWidth: 260, autoPan: true });
+function mostraPunto(ll) {
+  const t = D.tempi[S.indice], la = ll.lat, lo = ll.lng, r = [];
+  const val = (n, f = x => x) => { const c = campo(n, t); return c ? f(valoreIn(c, la, lo)) : NaN; };
+  const ok = x => !Number.isNaN(x);
+  const u = val("10u"), v = val("10v");
+  if (ok(u + v)) { const dir = (Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360;
+    r.push(["Vento", `<b>${(Math.hypot(u, v) * KN).toFixed(0)} kn</b> da ${cardinale(dir)} (${dir.toFixed(0)}°)`]); }
+  const raff = ["max_i10fg", "i10fg", "VMAX_10M"].map(n => val(n)).find(ok);
+  if (raff !== undefined) r.push(["Raffiche", `${(raff * KN).toFixed(0)} kn`]);
+  const p = ["prmsl", "PMSL"].map(n => val(n)).find(ok);
+  if (p !== undefined) r.push(["Pressione", `${(p / 100).toFixed(1)} hPa`]);
+  const pg = val("pioggia"); if (ok(pg)) r.push(["Pioggia", `${pg.toFixed(1)} mm/h`]);
+  const hs = val("swh"), md = val("mwd"), tm = val("mwp");
+  if (ok(hs)) r.push(["Onda", `<b>${hs.toFixed(1)} m</b>${ok(md) ? " da " + cardinale(md) : ""}${ok(tm) ? ", " + tm.toFixed(0) + " s" : ""}`]);
+  const hw = val("shww"), dw = val("wvdir"), pw = val("mpww");
+  if (ok(hw)) r.push(["Mare vento", `${hw.toFixed(1)} m${ok(dw) ? " da " + cardinale(dw) : ""}${ok(pw) ? ", " + pw.toFixed(0) + " s" : ""}`]);
+  const hl = val("shts"), dl = val("swdir"), pl = val("mpts");
+  if (ok(hl)) r.push(["Onda lunga", `${hl.toFixed(1)} m${ok(dl) ? " da " + cardinale(dl) : ""}${ok(pl) ? ", " + pl.toFixed(0) + " s" : ""}`]);
+  const nu = ["CLCT", "tcc"].map(n => val(n)).find(ok); if (nu !== undefined) r.push(["Nuvole", `${nu.toFixed(0)} %`]);
+  const te = val("2t"); if (ok(te)) r.push(["Temperatura", `${(te - 273.15).toFixed(0)} °C`]);
+  const ur = val("2r"); if (ok(ur)) r.push(["Umidità", `${ur.toFixed(0)} %`]);
+  const coord = `${Math.abs(la).toFixed(3)}°${la >= 0 ? "N" : "S"} ${Math.abs(lo).toFixed(3)}°${lo >= 0 ? "E" : "O"}`;
+  popup.setLatLng(ll).setContent(`<div style="color:var(--tenue);font-size:.85em;margin-bottom:.3em">${coord}</div>` +
+    (r.length ? `<table>${r.map(x => `<tr><td>${x[0]}</td><td>${x[1]}</td></tr>`).join("")}</table>` : "Fuori dall'area dei dati"));
+  if (!popup.isOpen()) popup.openOn(mappa);
+}
+mappa.on("click", e => mostraPunto(e.latlng));
+
+/* ======================================================================
+   6. CARICAMENTO
+   ====================================================================== */
+async function scaricaGrib(forza) {
+  const opz = forza ? { cache: "reload" } : {};
+  if ("DecompressionStream" in window) {
+    try {
+      const r = await fetch("dati.grb2.gz", opz);
+      if (!r.ok) throw new Error(r.status);
+      return await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+    } catch (e) { console.warn("gz non disponibile, provo il file normale", e); }
+  }
+  const r = await fetch("dati.grb2", opz);
+  if (!r.ok) throw new Error("dati.grb2: " + r.status);
+  return r.arrayBuffer();
+}
+
+async function carica(forza = false) {
+  $("attesa").style.display = "flex"; $("attesa").textContent = "Carico i dati…";
+  try {
+    const opz = forza ? { cache: "reload" } : {};
+    const [info, buf] = await Promise.all([fetch("dati.json", opz).then(r => r.json()), scaricaGrib(forza)]);
+    D.info = info;
+    preparaDati(GRIB.leggi(buf), info.parametri || []);
+    if (!D.tempi.length) throw new Error("nessun campo nel file");
+    const corse = Object.entries(info.corse || {}).map(([m, c]) =>
+      `${m.replace("_", "-")} ${c.slice(6, 8)}/${c.slice(4, 6)} ${c.slice(8, 10)}Z`).join(" · ");
+    $("corse").textContent = corse;
+    $("cursore").max = D.tempi.length - 1;
+    const ora = Date.now();
+    S.indice = Math.max(0, D.tempi.findIndex(t => t >= ora - 1800e3));
+    if (!D.inquadrato && info.area) {
+      const a = info.area;
+      mappa.fitBounds([[a.lat_min, a.lon_min], [a.lat_max, a.lon_max]],
+        { paddingTopLeft: [0, 50], paddingBottomRight: [0, window.innerWidth < 800 ? 150 : 120], animate: false });
+      D.inquadrato = true;
+    }
+    costruisciStrati(); aggiorna();
+    $("attesa").style.display = "none";
+  } catch (e) {
+    console.error(e);
+    $("attesa").innerHTML = "Non riesco a caricare i dati.<br><small>" + e.message + "</small><br><br>" +
+      '<button class="btn" onclick="carica(true)">Riprova</button>';
+  }
+}
+carica();
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>

@@ -39,6 +39,9 @@ jobs:
       - name: Scarica e ritaglia i GRIB
         run: python grib_adriatico.py sito
 
+      - name: Aggiungi il viewer
+        run: cp -r web/. sito/
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: sito

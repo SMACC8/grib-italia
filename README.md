@@ -15,7 +15,15 @@ lo script lo interpola su griglia regolare 0,0625° (~7 km). EWAM è solo ritagl
 | `AltoAdriatico_EWAM.grb2(.bz2)` | onda significativa, mare da vento, swell (altezza, direzione, periodo) — fino a +78 h |
 | `AltoAdriatico_ICON_EU_EWAM.grb2(.bz2)` | i due insieme in un unico file |
 
-La pagina `index.html` elenca i file con data della corsa: aprila dal telefono.
+## Viewer
+
+La pagina principale del sito è una mappa (cartella `web/`): vento con barbe, raffiche,
+pressione con isobare, pioggia oraria, onde / mare vento / onda lunga con frecce,
+nuvole, temperatura. Cursore delle ore in ora italiana, tocco sulla mappa per tutti i valori
+del punto. Si installa come app (PWA) e resta consultabile offline con l'ultima previsione
+scaricata. Legge i GRIB direttamente nel browser (`dati.grb2.gz` + `dati.json`).
+
+L'elenco dei file da scaricare è in `file.html`.
 
 ## Come funziona
 

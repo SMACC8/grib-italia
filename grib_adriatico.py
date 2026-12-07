@@ -15,6 +15,8 @@ Requisiti:  pip install eccodes numpy scipy
 import bz2
 import concurrent.futures as cf
 import datetime as dt
+import gzip
+import json
 import os
 import re
 import sys
@@ -426,8 +428,37 @@ def main():
         with open(os.path.join(out_dir, nome + ".bz2"), "wb") as f:
             f.write(bz2.compress(dati, 9))
 
+    scrivi_dati_viewer(out_dir, prodotti)
     scrivi_indice(out_dir, prodotti)
     print("\nFatto.")
+
+
+def scrivi_dati_viewer(out_dir, prodotti):
+    """
+    Per il viewer web: tutti i campi in un GRIB compresso gzip (il browser lo
+    scompatta da solo) e un piccolo catalogo con il nome di ogni messaggio.
+    """
+    singoli = [p for p in prodotti if "+" not in p[0]]
+    dati = b"".join(p[3] for p in singoli)
+    nomi = []
+    for m in messaggi(dati):
+        h = ec.codes_new_from_message(m)
+        try:
+            nomi.append(ec.codes_get(h, "shortName"))
+        finally:
+            ec.codes_release(h)
+    with open(os.path.join(out_dir, "dati.grb2.gz"), "wb") as f:
+        f.write(gzip.compress(dati, 9))
+    with open(os.path.join(out_dir, "dati.grb2"), "wb") as f:
+        f.write(dati)
+    catalogo = {
+        "area": AREA,
+        "aggiornato": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
+        "corse": {p[0]: p[1] for p in singoli},
+        "parametri": nomi,
+    }
+    with open(os.path.join(out_dir, "dati.json"), "w", encoding="utf-8") as f:
+        json.dump(catalogo, f, ensure_ascii=False)
 
 
 def scrivi_indice(out_dir, prodotti):
@@ -451,6 +482,7 @@ def scrivi_indice(out_dir, prodotti):
  table{{border-collapse:collapse;width:100%}} td,th{{padding:.5em;border-bottom:1px solid #ddd;text-align:left}}
  a{{color:#0b5cad}} small{{color:#666}}
 </style></head><body>
+<p><a href="./">&larr; Mappa</a></p>
 <h1>GRIB {a['nome']}</h1>
 <p>Area: {a['lat_min']}&ndash;{a['lat_max']}&deg;N, {a['lon_min']}&ndash;{a['lon_max']}&deg;E<br>
 Aggiornato: {ora}</p>
@@ -462,7 +494,7 @@ dalla griglia nativa a griglia regolare {ICON['passo_griglia']}&deg;; EWAM solo 
 Solo uso informativo: non sostituisce i bollettini ufficiali.</small></p>
 </body></html>
 """
-    with open(os.path.join(out_dir, "index.html"), "w", encoding="utf-8") as f:
+    with open(os.path.join(out_dir, "file.html"), "w", encoding="utf-8") as f:
         f.write(html)
 
 
