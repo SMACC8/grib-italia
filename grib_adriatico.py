@@ -366,7 +366,28 @@ def esegui(lavori, funzione, ordine_variabili):
     risultati.sort(key=lambda r: (r[1], ordine[r[0]]))       # per scadenza, poi variabile
     dati = b"".join(m for _, _, msgs in risultati for m in msgs)
     print(f"  {len(risultati)} campi elaborati, {errori} errori, {len(dati)/1e6:.1f} MB")
+    riepilogo(dati)
     return dati
+
+
+def riepilogo(dati):
+    """Stampa minimo e massimo di ogni variabile: un controllo a occhio nel registro."""
+    st = {}
+    for m in messaggi(dati):
+        h = ec.codes_new_from_message(m)
+        try:
+            ec.codes_set(h, "missingValue", 9999.0)
+            v = ec.codes_get_values(h)
+            v = v[v != 9999.0]
+            k = ec.codes_get(h, "shortName") + " [" + ec.codes_get(h, "units") + "]"
+            s = st.setdefault(k, [0, np.inf, -np.inf])
+            s[0] += 1
+            if v.size:
+                s[1], s[2] = min(s[1], v.min()), max(s[2], v.max())
+        finally:
+            ec.codes_release(h)
+    for k, (n, a, b) in st.items():
+        print(f"    {k:22s} {n:4d} campi  min {a:10.2f}  max {b:10.2f}")
 
 
 def main():
