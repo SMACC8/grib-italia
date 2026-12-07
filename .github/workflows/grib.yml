@@ -1,0 +1,61 @@
+name: GRIB Alto Adriatico
+
+on:
+  schedule:
+    # orari in UTC (in Italia +1 d'inverno, +2 d'estate)
+    - cron: "20 6 * * *"    # corse 00 UTC di ICON-EU ed EWAM
+    - cron: "20 11 * * *"   # corsa 06 UTC di ICON-EU
+    - cron: "20 18 * * *"   # corse 12 UTC di ICON-EU ed EWAM
+  workflow_dispatch:        # avvio manuale dal sito o dall'app GitHub
+  push:
+    branches: [main]        # gira anche a ogni modifica del codice
+
+permissions:
+  contents: write     # serve solo per il "tieni sveglio" mensile
+  pages: write
+  id-token: write
+
+concurrency:
+  group: grib
+  cancel-in-progress: false
+
+jobs:
+  genera:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installa librerie
+        run: pip install -r requirements.txt
+
+      - name: Scarica e ritaglia i GRIB
+        run: python grib_adriatico.py sito
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: sito
+
+      - name: Pubblica su GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4
+
+      # GitHub sospende le esecuzioni programmate dopo 60 giorni senza attivita'
+      # nel repository: una volta al mese facciamo un commit vuoto per evitarlo.
+      - name: Tieni sveglio il repository
+        run: |
+          ultimo=$(git log -1 --format=%ct)
+          ora=$(date +%s)
+          if [ $(( (ora - ultimo) / 86400 )) -ge 30 ]; then
+            git config user.name "grib-bot"
+            git config user.email "grib-bot@users.noreply.github.com"
+            git commit --allow-empty -m "keepalive"
+            git push
+          fi
