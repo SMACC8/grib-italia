@@ -1,5 +1,5 @@
 // Service worker: l'app e l'ultima previsione scaricata restano disponibili anche senza rete.
-const VERSIONE = "grib-adriatico-v1";
+const VERSIONE = "grib-adriatico-v2";
 const GUSCIO = ["./", "index.html", "manifest.webmanifest", "icon.svg",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"];
@@ -25,7 +25,7 @@ self.addEventListener("fetch", e => {
     return;
   }
   // tessere della mappa: dalla cache se ci sono, altrimenti rete e salvo
-  if (url.hostname.endsWith("basemaps.cartocdn.com")) {
+  if (url.hostname === "tile.openstreetmap.org") {
     e.respondWith(caches.open("grib-adriatico-tessere").then(async c => {
       const hit = await c.match(e.request);
       if (hit) return hit;

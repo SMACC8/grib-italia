@@ -21,6 +21,8 @@
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
   #mappa{position:fixed;inset:0;background:var(--navy)}
   .leaflet-container{background:var(--navy)}
+  /* mappa OpenStreetMap scurita per lo stile notturno */
+  .leaflet-tile-pane{filter:invert(1) hue-rotate(185deg) brightness(.8) contrast(.95) saturate(.5)}
   .leaflet-control-attribution{background:rgba(6,14,24,.7)!important;color:var(--tenue)!important;font-size:10px}
   .leaflet-control-attribution a{color:var(--tenue)!important}
 
@@ -292,9 +294,9 @@ const mappa = L.map("mappa", { zoomControl: false, attributionControl: false, mi
   .setView([44.8, 13.4], 8);
 L.control.attribution({ position: "topright", prefix: false }).addTo(mappa);
 L.control.zoom({ position: "topleft" }).addTo(mappa);
-L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-  subdomains: "abcd", maxZoom: 19,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a> · Dati DWD'
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Dati DWD'
 }).addTo(mappa);
 
 const Strato = L.Layer.extend({
