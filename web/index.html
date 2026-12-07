@@ -484,7 +484,7 @@ $("play").onclick = () => {
 $("aggiorna").onclick = () => carica(true);
 
 // tocco sulla mappa: tutti i valori del punto
-const popup = L.popup({ maxWidth: 260, autoPan: true });
+const popup = L.popup({ maxWidth: 260, autoPan: true, autoPanPaddingTopLeft: [10, 80], autoPanPaddingBottomRight: [10, 170] });
 function mostraPunto(ll) {
   const t = D.tempi[S.indice], la = ll.lat, lo = ll.lng, r = [];
   const val = (n, f = x => x) => { const c = campo(n, t); return c ? f(valoreIn(c, la, lo)) : NaN; };
