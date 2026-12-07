@@ -1,8 +1,11 @@
 # GRIB Alto Adriatico
 
 Un "OpenSkiron fatto in casa": ogni giorno scarica dal server Open Data del DWD
-i modelli **ICON-EU** (atmosfera, ~7 km) ed **EWAM** (onde), ritaglia l'Alto
-Adriatico e pubblica file GRIB2 pronti per XyGrib, qtVlm e OpenCPN.
+i modelli **ICON-EU** (atmosfera) ed **EWAM** (onde) e pubblica file GRIB2 dell'Alto
+Adriatico pronti per XyGrib, qtVlm e OpenCPN.
+
+Dal 1° dicembre 2026 il DWD pubblica ICON-EU solo sulla griglia nativa triangolare:
+lo script lo interpola su griglia regolare 0,0625° (~7 km). EWAM è solo ritagliato.
 
 ## File prodotti
 
@@ -30,7 +33,7 @@ In cima a `grib_adriatico.py`, sezione `CONFIGURAZIONE`:
 ## Uso sul computer
 
 ```
-pip install eccodes numpy
+pip install eccodes numpy scipy
 python3 grib_adriatico.py
 ```
 I file finiscono nella cartella `output`.
