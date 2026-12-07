@@ -38,7 +38,10 @@
   /* pannello in basso */
   #basso{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--pannello);
     border-top:1px solid var(--bordo);padding:.55em .7em calc(env(safe-area-inset-bottom) + .6em)}
-  #strati{display:flex;gap:.4em;overflow-x:auto;padding-bottom:.5em;scrollbar-width:none}
+  #strati{display:flex;gap:.4em;overflow-x:auto;padding-bottom:.5em;scrollbar-width:none;
+    /* sul telefono si scorre di lato: la sfumatura a destra fa capire che c'e' altro */
+    -webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent)}
+  #strati.fine{-webkit-mask-image:none;mask-image:none}
   #strati::-webkit-scrollbar{display:none}
   .chip{flex:none;border:1px solid var(--bordo);background:transparent;color:var(--testo);border-radius:999px;
     padding:.45em .85em;font-size:.95em;cursor:pointer}
@@ -51,7 +54,7 @@
     color:var(--testo);font-size:1em;cursor:pointer;flex:none}
   #legenda{display:flex;align-items:center;gap:.5em;margin-top:.45em;font-size:.78em;color:var(--tenue)}
   #barra{flex:1;height:.6em;border-radius:4px}
-  #scala{position:relative;height:1.1em;margin-top:.15em}
+  #scala{position:relative;height:1.25em;margin-top:.15em;white-space:nowrap}
   #scala span{position:absolute;transform:translateX(-50%)}
   #scala span:first-child{transform:none} #scala span:last-child{transform:translateX(-100%)}
   #nota{font-size:.8em;color:var(--coral);min-height:0}
@@ -71,7 +74,9 @@
   .leaflet-control-zoom{display:none}
   @media (min-width:800px){
     .leaflet-control-zoom{display:block}
-    #basso{left:50%;right:auto;transform:translateX(-50%);width:720px;bottom:.8em;border:1px solid var(--bordo);border-radius:14px}
+    #basso{left:50%;right:auto;transform:translateX(-50%);width:min(900px,94vw);bottom:.8em;border:1px solid var(--bordo);border-radius:14px}
+    #strati{flex-wrap:wrap;overflow:visible;-webkit-mask-image:none;mask-image:none}
+    .chip{padding:.38em .8em;font-size:.9em}
   }
 </style>
 </head>
@@ -472,6 +477,8 @@ function aggiorna() {
   if (popup.isOpen()) mostraPunto(popup.getLatLng());
 }
 
+$("strati").addEventListener("scroll", e => { const b = e.target;
+  b.classList.toggle("fine", b.scrollLeft + b.clientWidth >= b.scrollWidth - 4); });
 $("cursore").oninput = e => { S.indice = +e.target.value; aggiorna(); };
 $("indietro").onclick = () => { S.indice = Math.max(0, S.indice - 1); aggiorna(); };
 $("avanti").onclick = () => { S.indice = Math.min(D.tempi.length - 1, S.indice + 1); aggiorna(); };
