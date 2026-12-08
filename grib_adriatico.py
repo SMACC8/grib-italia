@@ -237,7 +237,8 @@ def elabora_icon2i(zone):
         for m in messaggi(scarica(file[var])):
             h = ec.codes_new_from_message(m)
             try:
-                passo = ec.codes_get(h, "endStep")
+                ec.codes_set(h, "stepUnits", 1)          # ore (la scadenza 0 arriva in minuti)
+                passo = ec.codes_get_long(h, "endStep")
             finally:
                 ec.codes_release(h)
             risultati.append((var, passo, {k: [v] for k, v in ritaglia(m, zone, ICON2I["diradamento"]).items()}))
