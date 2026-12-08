@@ -218,7 +218,7 @@ function campo(nomi, t) {
   }
 }
 const modelloVento = t => ordineModelli().find(m => D.campi[m + "|10u"]?.has(t));
-const NOMI = { raffica: ["max_i10fg", "i10fg", "10fg", "VMAX_10M"], pressione: ["prmsl", "msl", "PMSL"], nuvole: ["CLCT", "tcc"] };
+const NOMI = { raffica: ["max_i10fg", "i10fg", "10fg", "VMAX_10M"], pressione: ["prmsl", "pmsl", "msl", "PMSL"], nuvole: ["CLCT", "clct", "tcc"] };
 
 function preparaDati(messaggi, nomi) {
   D.campi = {};

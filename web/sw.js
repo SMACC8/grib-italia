@@ -1,5 +1,5 @@
 // Service worker: l'app e l'ultima previsione scaricata restano disponibili anche senza rete.
-const VERSIONE = "grib-adriatico-v4";
+const VERSIONE = "grib-adriatico-v5";
 const GUSCIO = ["./", "index.html", "manifest.webmanifest", "icon.svg",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"];
