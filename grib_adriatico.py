@@ -531,7 +531,7 @@ def main():
 PRECISIONE = {
     "10u": 1, "10v": 1, "max_i10fg": 1, "i10fg": 1, "10fg": 1,
     "prmsl": -1, "pmsl": -1, "msl": -1, "tp": 1, "CLCT": 0, "clct": 0, "tcc": 0,
-    "2t": 1, "2r": 0, "CAPE_ML": -1, "cape_ml": -1,
+    "2t": 1, "2r": 0, "CAPE_ML": -1, "cape_ml": -1, "cin_ml": 0, "CIN_ML": 0,
     "swh": 2, "shww": 2, "shts": 2, "mwd": 0, "wvdir": 0, "swdir": 0, "mwp": 1, "mpww": 1, "mpts": 1,
 }
 
@@ -543,6 +543,8 @@ def alleggerisci(dati):
         h = ec.codes_new_from_message(m)
         try:
             nome = ec.codes_get(h, "shortName")
+            if nome == "unknown":                      # parametro locale (es. LPI): nome dai codici
+                nome = "p{}_{}_{}".format(*(ec.codes_get(h, k) for k in ("discipline", "parameterCategory", "parameterNumber")))
             try:
                 ec.codes_set(h, "changeDecimalPrecision", PRECISIONE.get(nome, 2))
             except Exception:
