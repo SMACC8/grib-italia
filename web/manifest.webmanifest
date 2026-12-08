@@ -1,6 +1,6 @@
 {
-  "name": "GRIB Alto Adriatico",
-  "short_name": "GRIB Adriatico",
+  "name": "GRIB Italia",
+  "short_name": "GRIB Italia",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
