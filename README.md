@@ -2,7 +2,7 @@
 
 Un "OpenSkiron fatto in casa": più volte al giorno scarica i modelli meteo e d'onda,
 li ritaglia sui mari italiani e pubblica file GRIB pronti per XyGrib, qtVlm e OpenCPN,
-più una mappa consultabile dal telefono: **https://smacc8.github.io/grib-adriatico/**
+più una mappa consultabile dal telefono: **https://smacc8.github.io/grib-italia/**
 
 ## Modelli
 
