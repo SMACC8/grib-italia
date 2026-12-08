@@ -2,7 +2,7 @@
 // - L'app e l'ultima previsione di ogni zona aperta restano disponibili anche senza rete.
 // - I dati si mostrano subito dalla copia salvata; intanto si controlla se c'e' una corsa
 //   piu' recente e, se si', si scarica e si avvisa la pagina, che si aggiorna da sola.
-const VERSIONE = "grib-adriatico-v7";
+const VERSIONE = "grib-adriatico-v8";
 const DATI = "grib-adriatico-dati";
 const TESSERE = "grib-adriatico-tessere";
 const GUSCIO = ["./", "index.html", "manifest.webmanifest", "icon.svg",
@@ -39,7 +39,7 @@ async function aggiornaZona(zona, base) {
     const rg = await fetch(urlG, { cache: "no-store" });
     if (!rg.ok) return;
     await cache.put(urlG, rg);           // prima il GRIB, poi il catalogo: restano sempre in coppia
-    await cache.put(urlJ, rj);
+    await cache.put(urlJ, rj);           // (se lo spazio finisce, si esce dal try e resta la copia vecchia)
     avvisa({ tipo: "nuovi-dati", zona });
   } catch (e) {
     /* senza rete: si resta sulla copia salvata */
@@ -64,9 +64,10 @@ self.addEventListener("fetch", e => {
         return salvato;
       }
       const r = await fetch(req);
-      if (r.ok) await cache.put(url.href, r.clone());
+      // salvare la copia non deve mai bloccare la risposta (es. spazio esaurito)
+      if (r.ok) e.waitUntil(cache.put(url.href, r.clone()).catch(() => {}));
       return r;
-    })().catch(() => caches.match(url.href)));
+    })().catch(async () => (await caches.match(url.href)) || fetch(req)));
     return;
   }
   // indice delle zone e pagina dei file: prima la rete, se manca la copia
