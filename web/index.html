@@ -248,12 +248,12 @@ const modelloVento = t => ordineModelli().find(m => D.campi[m + "|10u"]?.has(t))
 const NOMI = { raffica: ["max_i10fg", "i10fg", "10fg", "VMAX_10M"], pressione: ["prmsl", "pmsl", "msl", "PMSL"], nuvole: ["CLCT", "clct", "tcc"],
   cape: ["CAPE_ML", "cape_ml", "mlcape", "CAPE_CON", "cape"] };
 
-function preparaDati(messaggi, nomi) {
+// caricati: { MODELLO: { messaggi, nomi } }
+function preparaDati(caricati) {
   D.campi = {};
-  messaggi.forEach((m, i) => {
-    const [mod, n] = nomi[i] || ["?", `${m.disciplina}.${m.categoria}.${m.numero}`];
-    (D.campi[mod + "|" + n] ??= new Map()).set(m.validita, m);
-  });
+  for (const [mod, { messaggi, nomi }] of Object.entries(caricati)) {
+    messaggi.forEach((m, i) => (D.campi[mod + "|" + nomi[i]] ??= new Map()).set(m.validita, m));
+  }
   // pioggia: da cumulata a intensita' oraria (mm/h), per ogni modello
   for (const mod of ["ICON_2I", "ICON_EU"]) {
   const tp = D.campi[mod + "|tp"] || D.campi[mod + "|tpfa"] || D.campi[mod + "|TOT_PREC"];
@@ -596,18 +596,30 @@ async function scaricaGrib(nome, forza, avanzamento) {
   if (!("DecompressionStream" in window)) throw new Error("browser troppo vecchio: aggiorna Safari o Chrome");
   const r = await fetch(nome, forza ? { cache: "reload" } : {});
   if (!r.ok) throw new Error(nome + ": " + r.status);
-  const tot = +r.headers.get("content-length") || 0, parti = [];
-  let n = 0;
+  const parti = [];
   if (r.body && r.body.getReader) {
     const lettore = r.body.getReader();
     for (;;) {
       const { done, value } = await lettore.read();
       if (done) break;
-      parti.push(value); n += value.length;
-      if (avanzamento) avanzamento(n, tot);
+      parti.push(value);
+      if (avanzamento) avanzamento(value.length);
     }
   } else parti.push(new Uint8Array(await r.arrayBuffer()));
   return await new Response(new Blob(parti).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+}
+
+// scarica e decodifica i modelli indicati; i messaggi devono corrispondere uno a uno al catalogo
+async function caricaModelli(info, modelli, forza, avanzamento) {
+  const out = {};
+  await Promise.all(modelli.map(async mod => {
+    const m = info.modelli[mod];
+    const buf = await scaricaGrib(m.file, forza, avanzamento);
+    const messaggi = GRIB.leggi(buf);
+    if (messaggi.length !== m.parametri.length) throw new Error(`dati di ${mod} incompleti`);
+    out[mod] = { messaggi, nomi: m.parametri };
+  }));
+  return out;
 }
 
 const leggi = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
@@ -615,11 +627,30 @@ const salva = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 S.modello = leggi("grib-modello", "ICON_2I");
 S.zona = leggi("grib-zona", "AltoAdriatico");
 
+function mostraCorse(info) {
+  $("corse").textContent = Object.entries(info.corse || {}).map(([m, c]) =>
+    `${m.replace("_", "-")} ${c.slice(6, 8)}/${c.slice(4, 6)} ${c.slice(8, 10)}Z`).join(" · ");
+  $("corse").title = $("corse").textContent;
+}
+
+function applicaDati(tenereOra) {
+  const tPrima = D.tempi[S.indice];
+  preparaDati(D.caricati);
+  if (!D.tempi.length) throw new Error("nessun campo nel file");
+  $("cursore").max = D.tempi.length - 1;
+  const rif = tenereOra && tPrima ? tPrima : Date.now() - 1800e3;
+  S.indice = Math.max(0, D.tempi.findIndex(t => t >= rif));
+  costruisciStrati(); aggiorna();
+}
+
+// Prima si caricano ICON-2I e le onde (cio' che serve subito), poi ICON-EU in sottofondo.
 // silenzioso: aggiornamento in sottofondo (nuova corsa arrivata), senza schermata di attesa
-async function carica(forza = false, inquadra = false, silenzioso = false) {
+let giro = 0;
+async function carica(forza = false, inquadra = false, silenzioso = false, tentativo = 0) {
+  const mio = ++giro;
   const nomeZona = () => (D.zone || []).find(z => z.id === S.zona)?.nome || "";
   if (!silenzioso) attesa("Carico i dati…");
-  else $("aggiornando").style.display = "block";
+  $("aggiornando").style.display = silenzioso ? "block" : "none";
   try {
     const opz = forza ? { cache: "reload" } : {};
     if (!D.zone || forza) {
@@ -628,41 +659,49 @@ async function carica(forza = false, inquadra = false, silenzioso = false) {
     }
     if (!D.zone.some(z => z.id === S.zona)) S.zona = D.zone[0].id;
     $("zona").value = S.zona;
-    const zona = S.zona;
+    const info = await fetch(`dati_${S.zona}.json`, opz).then(r => r.json());
+    if (!info.modelli) throw new Error("catalogo di formato vecchio");
+    const tutti = Object.keys(info.modelli);
+    const subito = tutti.filter(m => m !== "ICON_EU" || S.modello === "ICON_EU" || !tutti.includes("ICON_2I"));
+    const dopo = tutti.filter(m => !subito.includes(m));
+    const tot = subito.reduce((a, m) => a + (info.modelli[m].byte || 0), 0);
+    let fatti = 0;
     if (!silenzioso) attesa(`Scarico ${nomeZona()}…`, "previsioni di vento, pioggia e onde");
-    const [info, buf] = await Promise.all([
-      fetch(`dati_${zona}.json`, opz).then(r => r.json()),
-      scaricaGrib(`dati_${zona}.grb2.gz`, forza, (n, tot) => {
-        if (!silenzioso) attesa(`Scarico ${nomeZona()}…`, tot ? `${mb(n)} di ${mb(tot)} MB` : `${mb(n)} MB`, tot ? n / tot : null);
-      })]);
-    if (zona !== S.zona) return;                   // nel frattempo e' stata scelta un'altra zona
+    const caricati = await caricaModelli(info, subito, forza, n => {
+      fatti += n;
+      if (!silenzioso) attesa(`Scarico ${nomeZona()}…`, tot ? `${mb(fatti)} di ${mb(tot)} MB` : `${mb(fatti)} MB`, tot ? Math.min(1, fatti / tot) : null);
+    });
+    if (mio !== giro) return;                       // nel frattempo e' partito un altro caricamento
     if (!silenzioso) { attesa("Preparo la mappa…", nomeZona()); await respira(); }
-    const tPrima = D.tempi[S.indice];
-    D.info = info;
-    preparaDati(GRIB.leggi(buf), info.parametri || []);
-    if (!D.tempi.length) throw new Error("nessun campo nel file");
-    $("corse").textContent = Object.entries(info.corse || {}).map(([m, c]) =>
-      `${m.replace("_", "-")} ${c.slice(6, 8)}/${c.slice(4, 6)} ${c.slice(8, 10)}Z`).join(" · ");
-    $("corse").title = $("corse").textContent;
-    $("cursore").max = D.tempi.length - 1;
-    const rif = silenzioso && tPrima ? tPrima : Date.now() - 1800e3;
-    S.indice = Math.max(0, D.tempi.findIndex(t => t >= rif));
+    D.info = info; D.caricati = caricati;
+    mostraCorse(info);
+    applicaDati(silenzioso);
     if (inquadra || !D.inquadrato) {
       const a = info.zona;
       mappa.fitBounds([[a.lat_min, a.lon_min], [a.lat_max, a.lon_max]],
         { paddingTopLeft: [0, 50], paddingBottomRight: [0, window.innerWidth < 800 ? 150 : 120], animate: false });
-      D.inquadrato = true;
+      D.inquadrato = true; strato.disegna();
     }
-    costruisciStrati(); aggiorna();
     $("attesa").style.display = "none";
+    // il resto (ICON-EU, che serve oltre +72 h o se lo scegli) arriva in sottofondo
+    if (dopo.length) {
+      $("aggiornando").style.display = "block";
+      const altri = await caricaModelli(info, dopo, forza);
+      if (mio !== giro) return;
+      Object.assign(D.caricati, altri);
+      applicaDati(true);
+    }
   } catch (e) {
     console.error(e);
+    if (mio !== giro) return;
+    // dati salvati incoerenti o vecchi: un secondo tentativo direttamente dalla rete
+    if (tentativo === 0 && !forza) return carica(true, inquadra, silenzioso, 1);
     if (silenzioso) return;
     $("attesa").innerHTML = "Non riesco a caricare i dati.<br><small>" + e.message + "</small><br><br>" +
       '<button class="btn" onclick="carica(true)">Riprova</button>';
     $("attesa").style.display = "flex";
   } finally {
-    if (silenzioso) $("aggiornando").style.display = "none";
+    if (mio === giro) $("aggiornando").style.display = "none";
   }
 }
 $("zona").onchange = e => { S.zona = e.target.value; salva("grib-zona", S.zona); popup.close(); carica(false, true); };

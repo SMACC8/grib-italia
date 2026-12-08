@@ -2,8 +2,8 @@
 // - L'app e l'ultima previsione di ogni zona aperta restano disponibili anche senza rete.
 // - I dati si mostrano subito dalla copia salvata; intanto si controlla se c'e' una corsa
 //   piu' recente e, se si', si scarica e si avvisa la pagina, che si aggiorna da sola.
-const VERSIONE = "grib-adriatico-v8";
-const DATI = "grib-adriatico-dati";
+const VERSIONE = "grib-adriatico-v9";
+const DATI = "grib-adriatico-dati2";
 const TESSERE = "grib-adriatico-tessere";
 const GUSCIO = ["./", "index.html", "manifest.webmanifest", "icon.svg",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
@@ -22,27 +22,35 @@ async function avvisa(msg) {
   for (const c of await self.clients.matchAll()) c.postMessage(msg);
 }
 
-// in sottofondo: se il catalogo della zona e' cambiato, scarica il GRIB nuovo e poi avvisa
+// in sottofondo: se il catalogo della zona e' cambiato, scarica i GRIB nuovi e poi avvisa.
+// I GRIB hanno un'impronta nel nome: un catalogo punta sempre ai suoi file, mai a quelli di un'altra corsa.
 const inCorso = new Set();
 async function aggiornaZona(zona, base) {
   if (inCorso.has(zona)) return;
   inCorso.add(zona);
   try {
     const cache = await caches.open(DATI);
-    const urlJ = new URL(`dati_${zona}.json`, base).href, urlG = new URL(`dati_${zona}.grb2.gz`, base).href;
+    const urlJ = new URL(`dati_${zona}.json`, base).href;
     const vecchio = await cache.match(urlJ);
     const rj = await fetch(urlJ, { cache: "no-store" });
     if (!rj.ok) return;
-    const nuovo = await rj.clone().text();
-    if (vecchio && (await vecchio.text()) === nuovo) { avvisa({ tipo: "nessuna-novita", zona }); return; }
+    const testo = await rj.clone().text();
+    if (vecchio && (await vecchio.text()) === testo) { avvisa({ tipo: "nessuna-novita", zona }); return; }
     avvisa({ tipo: "scarico", zona });
-    const rg = await fetch(urlG, { cache: "no-store" });
-    if (!rg.ok) return;
-    await cache.put(urlG, rg);           // prima il GRIB, poi il catalogo: restano sempre in coppia
-    await cache.put(urlJ, rj);           // (se lo spazio finisce, si esce dal try e resta la copia vecchia)
+    const nuovi = Object.values(JSON.parse(testo).modelli || {}).map(m => new URL(m.file, base).href);
+    for (const u of nuovi) {
+      if (await cache.match(u)) continue;
+      const r = await fetch(u);
+      if (!r.ok) return;
+      await cache.put(u, r);
+    }
+    await cache.put(urlJ, rj);
+    // via i GRIB vecchi di questa zona
+    for (const k of await cache.keys())
+      if (k.url.includes(`/dati_${zona}_`) && !nuovi.includes(k.url)) await cache.delete(k);
     avvisa({ tipo: "nuovi-dati", zona });
   } catch (e) {
-    /* senza rete: si resta sulla copia salvata */
+    /* senza rete o spazio esaurito: si resta sulla copia salvata */
   } finally {
     inCorso.delete(zona);
   }
@@ -51,20 +59,28 @@ async function aggiornaZona(zona, base) {
 self.addEventListener("fetch", e => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== "GET") return;
-  const m = url.pathname.match(/\/dati_([^/]+)\.(json|grb2\.gz)$/);
+  const base = new URL("./", url).href;
 
-  if (m) {
-    const [, zona, tipo] = m;
-    const base = new URL("./", url).href;
+  // catalogo della zona: subito la copia salvata, e intanto si controlla se c'e' di nuovo
+  const mj = url.pathname.match(/\/dati_([^/_]+)\.json$/);
+  if (mj) {
     e.respondWith((async () => {
       const cache = await caches.open(DATI);
       const salvato = req.cache !== "reload" && await cache.match(url.href);
-      if (salvato) {
-        if (tipo === "json") e.waitUntil(aggiornaZona(zona, base));
-        return salvato;
-      }
+      if (salvato) { e.waitUntil(aggiornaZona(mj[1], base)); return salvato; }
       const r = await fetch(req);
-      // salvare la copia non deve mai bloccare la risposta (es. spazio esaurito)
+      if (r.ok) e.waitUntil(cache.put(url.href, r.clone()).catch(() => {}));
+      return r;
+    })().catch(async () => (await caches.match(url.href)) || fetch(req)));
+    return;
+  }
+  // GRIB del viewer: non cambiano mai (l'impronta e' nel nome), quindi dalla cache se ci sono
+  if (/\/dati_[^/]+\.grb2\.gz$/.test(url.pathname)) {
+    e.respondWith((async () => {
+      const cache = await caches.open(DATI);
+      const salvato = await cache.match(url.href);
+      if (salvato) return salvato;
+      const r = await fetch(req);
       if (r.ok) e.waitUntil(cache.put(url.href, r.clone()).catch(() => {}));
       return r;
     })().catch(async () => (await caches.match(url.href)) || fetch(req)));

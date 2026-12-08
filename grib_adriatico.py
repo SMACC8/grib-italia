@@ -17,6 +17,7 @@ import bz2
 import concurrent.futures as cf
 import datetime as dt
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -515,18 +516,7 @@ def main():
             file.append(scrivi_grib(out_dir, f"{zid}_tutti.grb2", tutto,
                                     " + ".join(n for n, _, _ in presenti), ""))
 
-        # per il viewer: tutti i campi in un GRIB gzip + catalogo con modello e nome di ogni messaggio
-        tutto = b"".join(d for _, _, d in presenti)
-        catalogo = {
-            "zona": z,
-            "aggiornato": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
-            "corse": {n: d for n, d, _ in presenti},
-            "parametri": [[n, s] for n, _, d in presenti for s in nomi_corti(d)],
-        }
-        with open(os.path.join(out_dir, f"dati_{zid}.grb2.gz"), "wb") as f:
-            f.write(gzip.compress(tutto, 9))
-        with open(os.path.join(out_dir, f"dati_{zid}.json"), "w", encoding="utf-8") as f:
-            json.dump(catalogo, f, ensure_ascii=False)
+        scrivi_dati_viewer(out_dir, z, presenti)
         elenco.append((z, file))
 
     with open(os.path.join(out_dir, "zone.json"), "w", encoding="utf-8") as f:
@@ -534,6 +524,59 @@ def main():
                    "corse": {n: d for n, (d, _) in modelli.items()}}, f, ensure_ascii=False)
     scrivi_indice(out_dir, elenco, modelli)
     print("\nFatto.")
+
+
+# Precisione dei dati per il viewer (cifre decimali; -1 = decine). Basta per leggere la mappa
+# e dimezza circa il peso da scaricare sul telefono. I file GRIB da scaricare restano completi.
+PRECISIONE = {
+    "10u": 1, "10v": 1, "max_i10fg": 1, "i10fg": 1, "10fg": 1,
+    "prmsl": -1, "pmsl": -1, "msl": -1, "tp": 1, "CLCT": 0, "clct": 0, "tcc": 0,
+    "2t": 1, "2r": 0, "CAPE_ML": -1, "cape_ml": -1,
+    "swh": 2, "shww": 2, "shts": 2, "mwd": 0, "wvdir": 0, "swdir": 0, "mwp": 1, "mpww": 1, "mpts": 1,
+}
+
+
+def alleggerisci(dati):
+    """Ricodifica ogni messaggio con la precisione utile al viewer. Restituisce (byte, nomi)."""
+    out, nomi = [], []
+    for m in messaggi(dati):
+        h = ec.codes_new_from_message(m)
+        try:
+            nome = ec.codes_get(h, "shortName")
+            try:
+                ec.codes_set(h, "changeDecimalPrecision", PRECISIONE.get(nome, 2))
+            except Exception:
+                pass                                  # se non si puo', resta com'e'
+            out.append(ec.codes_get_message(h))
+            nomi.append(nome)
+        finally:
+            ec.codes_release(h)
+    return b"".join(out), nomi
+
+
+def scrivi_dati_viewer(out_dir, z, presenti):
+    """
+    Per il viewer: un GRIB gzip per ogni modello, con un'impronta nel nome (cambia solo se
+    cambiano i dati, cosi' il telefono non mescola mai file di corse diverse), piu' un
+    catalogo che dice quale file leggere e il nome di ogni messaggio.
+    """
+    zid = z["id"]
+    catalogo = {
+        "zona": z,
+        "aggiornato": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
+        "corse": {n: d for n, d, _ in presenti},
+        "modelli": {},
+    }
+    for nome, _, dati in presenti:
+        leggero, nomi = alleggerisci(dati)
+        impronta = hashlib.sha1(leggero).hexdigest()[:10]
+        file = f"dati_{zid}_{nome}_{impronta}.grb2.gz"
+        with open(os.path.join(out_dir, file), "wb") as f:
+            f.write(gzip.compress(leggero, 9))
+        catalogo["modelli"][nome] = {"file": file, "byte": os.path.getsize(os.path.join(out_dir, file)),
+                                     "parametri": nomi}
+    with open(os.path.join(out_dir, f"dati_{zid}.json"), "w", encoding="utf-8") as f:
+        json.dump(catalogo, f, ensure_ascii=False)
 
 
 def scrivi_grib(out_dir, nome, dati, modello, data):
