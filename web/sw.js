@@ -2,7 +2,7 @@
 // - L'app e l'ultima previsione di ogni zona aperta restano disponibili anche senza rete.
 // - I dati si mostrano subito dalla copia salvata; intanto si controlla se c'e' una corsa
 //   piu' recente e, se si', si scarica e si avvisa la pagina, che si aggiorna da sola.
-const VERSIONE = "grib-adriatico-v6";
+const VERSIONE = "grib-adriatico-v7";
 const DATI = "grib-adriatico-dati";
 const TESSERE = "grib-adriatico-tessere";
 const GUSCIO = ["./", "index.html", "manifest.webmanifest", "icon.svg",

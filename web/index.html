@@ -245,7 +245,8 @@ function campo(nomi, t) {
   }
 }
 const modelloVento = t => ordineModelli().find(m => D.campi[m + "|10u"]?.has(t));
-const NOMI = { raffica: ["max_i10fg", "i10fg", "10fg", "VMAX_10M"], pressione: ["prmsl", "pmsl", "msl", "PMSL"], nuvole: ["CLCT", "clct", "tcc"] };
+const NOMI = { raffica: ["max_i10fg", "i10fg", "10fg", "VMAX_10M"], pressione: ["prmsl", "pmsl", "msl", "PMSL"], nuvole: ["CLCT", "clct", "tcc"],
+  cape: ["CAPE_ML", "cape_ml", "mlcape", "CAPE_CON", "cape"] };
 
 function preparaDati(messaggi, nomi) {
   D.campi = {};
@@ -288,6 +289,8 @@ const SCALA_PRESS = [[990,[120,60,170]],[1000,[60,100,190]],[1010,[50,160,170]],
 const SCALA_PIOGGIA = [[0,[0,0,0]],[0.1,[60,120,200]],[0.5,[50,170,220]],[1,[60,200,140]],[2,[200,210,60]],
   [5,[245,140,40]],[10,[230,50,50]],[20,[190,40,160]]];
 const SCALA_NUVOLE = [[0,[0,0,0]],[20,[90,100,115]],[60,[160,170,180]],[100,[225,230,235]]];
+const SCALA_CAPE = [[0,[0,0,0]],[100,[60,90,150]],[300,[60,150,170]],[600,[120,190,90]],[1000,[235,205,60]],
+  [1500,[245,140,40]],[2000,[230,60,50]],[3000,[190,40,150]]];
 const SCALA_TEMP = [[-10,[110,60,180]],[0,[60,110,210]],[10,[50,180,190]],[18,[110,200,100]],[25,[240,200,60]],
   [32,[240,110,40]],[40,[200,40,50]]];
 
@@ -317,6 +320,9 @@ const STRATI = [
   { id: "nuvole", nome: "Nuvole", unita: "%", scala: SCALA_NUVOLE, ticks: [0, 25, 50, 75, 100], trasparenteSotto: 5,
     valore: (t, la, lo) => { const c = campo(NOMI.nuvole, t); return c ? valoreIn(c, la, lo) : NaN; },
     disponibile: t => campo(NOMI.nuvole, t) },
+  { id: "cape", nome: "CAPE", unita: "J/kg", scala: SCALA_CAPE, ticks: [0, 500, 1000, 1500, 2000, 3000], trasparenteSotto: 50,
+    valore: (t, la, lo) => { const c = campo(NOMI.cape, t); return c ? valoreIn(c, la, lo) : NaN; },
+    disponibile: t => campo(NOMI.cape, t) },
   { id: "temperatura", nome: "Temperatura", unita: "°C", scala: SCALA_TEMP, ticks: [-10, 0, 10, 20, 30, 40],
     valore: (t, la, lo) => { const c = campo("2t", t); return c ? valoreIn(c, la, lo) - 273.15 : NaN; },
     disponibile: t => campo("2t", t) },
@@ -558,6 +564,7 @@ function mostraPunto(ll) {
   const hl = val("shts"), dl = val("swdir"), pl = val("mpts");
   if (ok(hl)) r.push(["Onda lunga", `${hl.toFixed(1)} m${ok(dl) ? " da " + cardinale(dl) : ""}${ok(pl) ? ", " + pl.toFixed(0) + " s" : ""}`]);
   const nu = val(NOMI.nuvole); if (ok(nu)) r.push(["Nuvole", `${nu.toFixed(0)} %`]);
+  const ca = val(NOMI.cape); if (ok(ca)) r.push(["CAPE", `${ca.toFixed(0)} J/kg`]);
   const te = val("2t"); if (ok(te)) r.push(["Temperatura", `${(te - 273.15).toFixed(0)} °C`]);
   const ur = val("2r"); if (ok(ur)) r.push(["Umidità", `${ur.toFixed(0)} %`]);
   const mv = modelloVento(t);

@@ -50,7 +50,7 @@ BASE = "https://opendata.dwd.de/weather"
 ICON2I = {
     "nome": "ICON_2I",
     "url": "https://meteohub.agenziaitaliameteo.it/nwp/ICON-2I_SURFACE_PRESSURE_LEVELS/",
-    "variabili": ["U_10M", "V_10M", "VMAX_10M", "PMSL", "TOT_PREC", "CLCT", "T_2M"],
+    "variabili": ["U_10M", "V_10M", "VMAX_10M", "PMSL", "TOT_PREC", "CLCT", "T_2M", "CAPE_ML"],
     "ore_min": 72,
     "diradamento": 2,                 # un punto ogni 2: 0.05 x 0.04 gradi
 }
