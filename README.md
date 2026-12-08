@@ -1,52 +1,49 @@
-# GRIB Alto Adriatico
+# GRIB Italia
 
-Un "OpenSkiron fatto in casa": ogni giorno scarica dal server Open Data del DWD
-i modelli **ICON-EU** (atmosfera) ed **EWAM** (onde) e pubblica file GRIB2 dell'Alto
-Adriatico pronti per XyGrib, qtVlm e OpenCPN.
+Un "OpenSkiron fatto in casa": più volte al giorno scarica i modelli meteo e d'onda,
+li ritaglia sui mari italiani e pubblica file GRIB pronti per XyGrib, qtVlm e OpenCPN,
+più una mappa consultabile dal telefono: **https://smacc8.github.io/grib-adriatico/**
 
-Dal 1° dicembre 2026 il DWD pubblica ICON-EU solo sulla griglia nativa triangolare:
-lo script lo interpola su griglia regolare 0,0625° (~7 km). EWAM è solo ritagliato.
+## Modelli
 
-## File prodotti
+| Modello | Fonte | Risoluzione | Scadenze | Contenuto |
+|---|---|---|---|---|
+| ICON-2I | ItaliaMeteo-ARPAE (MeteoHub) | ~2 km, pubblicato a 0,05° × 0,04° | +72 h orarie, corse 00/12 | vento, raffiche, pressione, pioggia, nuvole, temperatura |
+| ICON-EU | DWD Open Data | ~7 km, interpolato a 0,0625° | +120 h (orarie fino a +78) | come sopra + umidità, CAPE |
+| EWAM | DWD Open Data | 0,05° × 0,10° | +78 h orarie, corse 00/12 | onda significativa, mare da vento, onda lunga |
 
-| File | Contenuto |
-|---|---|
-| `AltoAdriatico_ICON_EU.grb2(.bz2)` | vento 10 m, raffiche, pressione, pioggia, nuvole, temperatura, umidità, CAPE — fino a +120 h |
-| `AltoAdriatico_EWAM.grb2(.bz2)` | onda significativa, mare da vento, swell (altezza, direzione, periodo) — fino a +78 h |
-| `AltoAdriatico_ICON_EU_EWAM.grb2(.bz2)` | i due insieme in un unico file |
+Note:
+- ICON-2I è su griglia regolare: viene solo ritagliato, tenendo un punto ogni due
+  (la risoluzione effettiva di un modello è comunque di 4–7 maglie).
+- Dal 1° dicembre 2026 il DWD pubblica ICON-EU solo sulla griglia nativa triangolare:
+  lo script lo interpola su griglia regolare.
+
+## Zone
+
+Alto, Medio e Basso Adriatico, Ionio, Sicilia e Malta, Tirreno Sud, Tirreno Centro,
+Sardegna, Mar Ligure. I limiti sono in cima a `grib_adriatico.py` (`ZONE`) e si cambiano lì.
+
+Per ogni zona: un file per modello e un file `_tutti` con tutto insieme, compressi `.bz2`
+(XyGrib, qtVlm e OpenCPN li aprono direttamente). Elenco in `file.html`.
 
 ## Viewer
 
-La pagina principale del sito è una mappa (cartella `web/`): vento con barbe, raffiche,
-pressione con isobare, pioggia oraria, onde / mare vento / onda lunga con frecce,
-nuvole, temperatura. Cursore delle ore in ora italiana, tocco sulla mappa per tutti i valori
-del punto. Si installa come app (PWA) e resta consultabile offline con l'ultima previsione
-scaricata. Legge i GRIB direttamente nel browser (`dati.grb2.gz` + `dati.json`).
-
-L'elenco dei file da scaricare è in `file.html`.
+La pagina principale (cartella `web/`) è una mappa: scelta della zona e del modello,
+vento con barbe, raffiche, pressione con isobare, pioggia oraria, onde / mare vento /
+onda lunga con frecce, nuvole, temperatura. Cursore delle ore in ora italiana, tocco
+sulla mappa per tutti i valori del punto. Si installa come app (PWA) e resta consultabile
+offline con l'ultima previsione scaricata per ogni zona aperta.
 
 ## Come funziona
 
-- `grib_adriatico.py` — lo script: trova l'ultima corsa completa, scarica, ritaglia, unisce.
+- `grib_adriatico.py` — scarica, ritaglia/interpola, scrive i file.
 - `.github/workflows/grib.yml` — lo fa girare su GitHub 3 volte al giorno
   (06:20, 11:20, 18:20 UTC) e pubblica il risultato su GitHub Pages.
-  Si può lanciare anche a mano dalla scheda **Actions → Run workflow**.
+  Si può lanciare a mano da **Actions → Run workflow**.
 
-## Cambiare l'area o le variabili
+Uso sul computer: `pip install eccodes numpy scipy` e poi `python3 grib_adriatico.py`.
 
-In cima a `grib_adriatico.py`, sezione `CONFIGURAZIONE`:
-- `AREA` — limiti in gradi decimali;
-- `ICON["variabili"]` / `EWAM["variabili"]` — i nomi sono quelli delle cartelle DWD.
+## Fonti
 
-## Uso sul computer
-
-```
-pip install eccodes numpy scipy
-python3 grib_adriatico.py
-```
-I file finiscono nella cartella `output`.
-
-## Fonte
-
-Dati: Deutscher Wetterdienst (DWD) Open Data, licenza CC BY 4.0. Solo ritagliati,
-valori non modificati. Uso informativo: non sostituisce i bollettini ufficiali.
+ItaliaMeteo-ARPAE (ICON-2I, via MeteoHub); Deutscher Wetterdienst Open Data, CC BY 4.0
+(ICON-EU, EWAM). Uso informativo: non sostituisce i bollettini ufficiali.

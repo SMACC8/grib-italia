@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#060e18">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>GRIB Alto Adriatico</title>
+<title>GRIB Italia</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -30,7 +30,12 @@
   #testa{position:fixed;top:0;left:0;right:0;z-index:1000;display:flex;align-items:center;gap:.6em;
     padding:calc(env(safe-area-inset-top) + .5em) .8em .5em;background:linear-gradient(var(--pannello),rgba(10,22,36,.75))}
   #testa h1{font-size:1.02em;margin:0;font-weight:650;letter-spacing:.01em;white-space:nowrap}
-  #corse{font-size:.78em;color:var(--tenue);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #corse{font-size:.78em;color:var(--tenue);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  #zona{background:transparent;color:var(--testo);border:1px solid var(--bordo);border-radius:9px;padding:.38em .5em;
+    font-size:.92em;font-weight:600;max-width:11em}
+  #zona option{background:var(--navy)}
+  #modello{color:var(--amber);font-weight:600;white-space:nowrap}
+  @media (max-width:560px){ #testa h1,#corse{display:none} #testa{justify-content:space-between} #zona{flex:1;max-width:none} }
   .btn{background:transparent;border:1px solid var(--bordo);color:var(--testo);border-radius:9px;
     padding:.42em .7em;font-size:.88em;text-decoration:none;cursor:pointer;line-height:1}
   .btn:active{background:#12263a}
@@ -84,8 +89,10 @@
 <div id="mappa"></div>
 
 <div id="testa">
-  <h1>GRIB Alto Adriatico</h1>
+  <h1>GRIB</h1>
+  <select id="zona" aria-label="Zona"></select>
   <div id="corse"></div>
+  <button class="btn" id="modello" title="Modello per vento, pressione, pioggia, nuvole e temperatura">ICON-2I</button>
   <button class="btn" id="aggiorna" title="Scarica di nuovo i dati">&#x21bb;</button>
   <a class="btn" href="file.html">File</a>
 </div>
@@ -203,17 +210,27 @@ function valoreIn(c, lat, lon) {       // interpolazione bilineare, NaN fuori gr
   }
   return a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + cc * (1 - fx) * fy + d * fx * fy;
 }
-const campo = (nome, t) => D.campi[nome]?.get(t);
+// i campi stanno sotto "MODELLO|nome"; per l'atmosfera si usa il modello scelto, poi l'altro
+const ordineModelli = () => S.modello === "ICON_EU" ? ["ICON_EU", "ICON_2I", "EWAM"] : ["ICON_2I", "ICON_EU", "EWAM"];
+function campo(nomi, t) {
+  for (const m of ordineModelli()) for (const n of [].concat(nomi)) {
+    const c = D.campi[m + "|" + n]?.get(t); if (c) return c;
+  }
+}
+const modelloVento = t => ordineModelli().find(m => D.campi[m + "|10u"]?.has(t));
+const NOMI = { raffica: ["max_i10fg", "i10fg", "10fg", "VMAX_10M"], pressione: ["prmsl", "msl", "PMSL"], nuvole: ["CLCT", "tcc"] };
 
 function preparaDati(messaggi, nomi) {
   D.campi = {};
   messaggi.forEach((m, i) => {
-    const n = nomi[i] || `${m.disciplina}.${m.categoria}.${m.numero}`;
-    (D.campi[n] ??= new Map()).set(m.validita, m);
+    const [mod, n] = nomi[i] || ["?", `${m.disciplina}.${m.categoria}.${m.numero}`];
+    (D.campi[mod + "|" + n] ??= new Map()).set(m.validita, m);
   });
-  // pioggia: da cumulata a intensita' oraria (mm/h)
-  const tp = D.campi.tp || D.campi.tpfa || D.campi.TOT_PREC;
-  if (tp) {
+  // pioggia: da cumulata a intensita' oraria (mm/h), per ogni modello
+  for (const mod of ["ICON_2I", "ICON_EU"]) {
+  const tp = D.campi[mod + "|tp"] || D.campi[mod + "|tpfa"] || D.campi[mod + "|TOT_PREC"];
+  if (!tp) continue;
+  {
     const ts = [...tp.keys()].sort((a, b) => a - b), mappa = new Map();
     ts.forEach((t, k) => {
       const m = tp.get(t), v = new Float32Array(m.valori.length);
@@ -223,7 +240,8 @@ function preparaDati(messaggi, nomi) {
       }
       mappa.set(t, { griglia: m.griglia, valori: v });
     });
-    D.campi.pioggia = mappa;
+    D.campi[mod + "|pioggia"] = mappa;
+  }
   }
   const tutti = new Set();
   Object.values(D.campi).forEach(mp => mp.forEach((_, t) => tutti.add(t)));
@@ -252,12 +270,11 @@ const STRATI = [
       return u && v ? Math.hypot(valoreIn(u, la, lo), valoreIn(v, la, lo)) * KN : NaN; },
     disponibile: t => campo("10u", t), barbe: true },
   { id: "raffiche", nome: "Raffiche", unita: "kn", scala: SCALA_VENTO, ticks: [0, 10, 20, 30, 40, 50],
-    valore: (t, la, lo) => { const c = campo("max_i10fg", t) || campo("i10fg", t) || campo("VMAX_10M", t);
-      return c ? valoreIn(c, la, lo) * KN : NaN; },
-    disponibile: t => campo("max_i10fg", t) || campo("i10fg", t) || campo("VMAX_10M", t), barbe: true },
+    valore: (t, la, lo) => { const c = campo(NOMI.raffica, t); return c ? valoreIn(c, la, lo) * KN : NaN; },
+    disponibile: t => campo(NOMI.raffica, t), barbe: true },
   { id: "pressione", nome: "Pressione", unita: "hPa", scala: SCALA_PRESS, ticks: [990, 1000, 1010, 1020, 1030, 1040], alfa: .35,
-    valore: (t, la, lo) => { const c = campo("prmsl", t) || campo("PMSL", t); return c ? valoreIn(c, la, lo) / 100 : NaN; },
-    disponibile: t => campo("prmsl", t) || campo("PMSL", t), isobare: true },
+    valore: (t, la, lo) => { const c = campo(NOMI.pressione, t); return c ? valoreIn(c, la, lo) / 100 : NaN; },
+    disponibile: t => campo(NOMI.pressione, t), isobare: true },
   { id: "pioggia", nome: "Pioggia", unita: "mm/h", scala: SCALA_PIOGGIA, ticks: [0, 1, 2, 5, 10, 20], trasparenteSotto: 0.05,
     valore: (t, la, lo) => { const c = campo("pioggia", t); return c ? valoreIn(c, la, lo) : NaN; },
     disponibile: t => campo("pioggia", t) },
@@ -271,8 +288,8 @@ const STRATI = [
     valore: (t, la, lo) => { const c = campo("shts", t); return c ? valoreIn(c, la, lo) : NaN; },
     disponibile: t => campo("shts", t), frecce: "swdir" },
   { id: "nuvole", nome: "Nuvole", unita: "%", scala: SCALA_NUVOLE, ticks: [0, 25, 50, 75, 100], trasparenteSotto: 5,
-    valore: (t, la, lo) => { const c = campo("CLCT", t) || campo("tcc", t); return c ? valoreIn(c, la, lo) : NaN; },
-    disponibile: t => campo("CLCT", t) || campo("tcc", t) },
+    valore: (t, la, lo) => { const c = campo(NOMI.nuvole, t); return c ? valoreIn(c, la, lo) : NaN; },
+    disponibile: t => campo(NOMI.nuvole, t) },
   { id: "temperatura", nome: "Temperatura", unita: "°C", scala: SCALA_TEMP, ticks: [-10, 0, 10, 20, 30, 40],
     valore: (t, la, lo) => { const c = campo("2t", t); return c ? valoreIn(c, la, lo) - 273.15 : NaN; },
     disponibile: t => campo("2t", t) },
@@ -366,7 +383,7 @@ function barba(ctx, x, y, kn, da) {
   if (kn < 2.5) { ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.stroke(); return; }
   const sx = Math.sin(da), sy = -Math.cos(da), px = -sy, py = sx, L = 20, f = 9;
   ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + sx * L, y + sy * L); ctx.stroke();
-  let r = Math.round(kn / 5) * 5, d = L;
+  let r = Math.round(Math.min(kn, 150) / 5) * 5, d = L;
   while (r >= 50) {
     ctx.beginPath(); ctx.moveTo(x + sx * d, y + sy * d); ctx.lineTo(x + sx * (d - 3) + px * f, y + sy * (d - 3) + py * f);
     ctx.lineTo(x + sx * (d - 6), y + sy * (d - 6)); ctx.fill(); d -= 7; r -= 50;
@@ -398,7 +415,7 @@ function disegnaFrecce(ctx, t, sz, st) {
 
 // isobare ogni 2 hPa (marching squares sulla griglia del modello)
 function disegnaIsobare(ctx, t, sz) {
-  const c = campo("prmsl", t) || campo("PMSL", t); if (!c) return;
+  const c = campo(NOMI.pressione, t); if (!c) return;
   const g = c.griglia, v = c.valori, n = g.ni;
   let mn = Infinity, mx = -Infinity; for (const x of v) if (!Number.isNaN(x)) { mn = Math.min(mn, x); mx = Math.max(mx, x); }
   const pt = (i, j) => mappa.latLngToContainerPoint([g.la1 + j * g.dj, g.lo1 + i * g.di]);
@@ -471,8 +488,11 @@ function aggiorna() {
     const ore = Math.round((t - Date.now()) / 3600e3);
     $("ora").innerHTML = fmtOra(t) + `<small>${ore >= 0 ? "tra " + ore : Math.abs(ore) + " fa"} h · ora italiana</small>`;
   }
+  const mv = t !== undefined && modelloVento(t);
+  $("modello").textContent = (mv || S.modello).replace("_", "-");
   $("nota").textContent = t !== undefined && !S.strato.disponibile(t)
-    ? `${S.strato.nome}: nessun dato per quest'ora (le onde arrivano a +78 h)` : "";
+    ? `${S.strato.nome}: nessun dato per quest'ora (le onde arrivano a +78 h)`
+    : (mv && mv !== S.modello && !S.strato.frecce ? `${S.modello.replace("_", "-")} non arriva a quest'ora: uso ${mv.replace("_", "-")}` : "");
   legenda(); strato.disegna();
   if (popup.isOpen()) mostraPunto(popup.getLatLng());
 }
@@ -499,10 +519,10 @@ function mostraPunto(ll) {
   const u = val("10u"), v = val("10v");
   if (ok(u + v)) { const dir = (Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360;
     r.push(["Vento", `<b>${(Math.hypot(u, v) * KN).toFixed(0)} kn</b> da ${cardinale(dir)} (${dir.toFixed(0)}°)`]); }
-  const raff = ["max_i10fg", "i10fg", "VMAX_10M"].map(n => val(n)).find(ok);
-  if (raff !== undefined) r.push(["Raffiche", `${(raff * KN).toFixed(0)} kn`]);
-  const p = ["prmsl", "PMSL"].map(n => val(n)).find(ok);
-  if (p !== undefined) r.push(["Pressione", `${(p / 100).toFixed(1)} hPa`]);
+  const raff = val(NOMI.raffica); 
+  if (ok(raff)) r.push(["Raffiche", `${(raff * KN).toFixed(0)} kn`]);
+  const p = val(NOMI.pressione);
+  if (ok(p)) r.push(["Pressione", `${(p / 100).toFixed(1)} hPa`]);
   const pg = val("pioggia"); if (ok(pg)) r.push(["Pioggia", `${pg.toFixed(1)} mm/h`]);
   const hs = val("swh"), md = val("mwd"), tm = val("mwp");
   if (ok(hs)) r.push(["Onda", `<b>${hs.toFixed(1)} m</b>${ok(md) ? " da " + cardinale(md) : ""}${ok(tm) ? ", " + tm.toFixed(0) + " s" : ""}`]);
@@ -510,9 +530,11 @@ function mostraPunto(ll) {
   if (ok(hw)) r.push(["Mare vento", `${hw.toFixed(1)} m${ok(dw) ? " da " + cardinale(dw) : ""}${ok(pw) ? ", " + pw.toFixed(0) + " s" : ""}`]);
   const hl = val("shts"), dl = val("swdir"), pl = val("mpts");
   if (ok(hl)) r.push(["Onda lunga", `${hl.toFixed(1)} m${ok(dl) ? " da " + cardinale(dl) : ""}${ok(pl) ? ", " + pl.toFixed(0) + " s" : ""}`]);
-  const nu = ["CLCT", "tcc"].map(n => val(n)).find(ok); if (nu !== undefined) r.push(["Nuvole", `${nu.toFixed(0)} %`]);
+  const nu = val(NOMI.nuvole); if (ok(nu)) r.push(["Nuvole", `${nu.toFixed(0)} %`]);
   const te = val("2t"); if (ok(te)) r.push(["Temperatura", `${(te - 273.15).toFixed(0)} °C`]);
   const ur = val("2r"); if (ok(ur)) r.push(["Umidità", `${ur.toFixed(0)} %`]);
+  const mv = modelloVento(t);
+  if (mv) r.push(["Modello", mv.replace("_", "-")]);
   const coord = `${Math.abs(la).toFixed(3)}°${la >= 0 ? "N" : "S"} ${Math.abs(lo).toFixed(3)}°${lo >= 0 ? "E" : "O"}`;
   popup.setLatLng(ll).setContent(`<div style="color:var(--tenue);font-size:.85em;margin-bottom:.3em">${coord}</div>` +
     (r.length ? `<table>${r.map(x => `<tr><td>${x[0]}</td><td>${x[1]}</td></tr>`).join("")}</table>` : "Fuori dall'area dei dati"));
@@ -523,36 +545,41 @@ mappa.on("click", e => mostraPunto(e.latlng));
 /* ======================================================================
    6. CARICAMENTO
    ====================================================================== */
-async function scaricaGrib(forza) {
-  const opz = forza ? { cache: "reload" } : {};
-  if ("DecompressionStream" in window) {
-    try {
-      const r = await fetch("dati.grb2.gz", opz);
-      if (!r.ok) throw new Error(r.status);
-      return await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
-    } catch (e) { console.warn("gz non disponibile, provo il file normale", e); }
-  }
-  const r = await fetch("dati.grb2", opz);
-  if (!r.ok) throw new Error("dati.grb2: " + r.status);
-  return r.arrayBuffer();
+async function scaricaGrib(nome, forza) {
+  if (!("DecompressionStream" in window)) throw new Error("browser troppo vecchio: aggiorna Safari o Chrome");
+  const r = await fetch(nome, forza ? { cache: "reload" } : {});
+  if (!r.ok) throw new Error(nome + ": " + r.status);
+  return await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 }
 
-async function carica(forza = false) {
+const leggi = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
+const salva = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+S.modello = leggi("grib-modello", "ICON_2I");
+S.zona = leggi("grib-zona", "AltoAdriatico");
+
+async function carica(forza = false, inquadra = false) {
   $("attesa").style.display = "flex"; $("attesa").textContent = "Carico i dati…";
   try {
     const opz = forza ? { cache: "reload" } : {};
-    const [info, buf] = await Promise.all([fetch("dati.json", opz).then(r => r.json()), scaricaGrib(forza)]);
+    if (!D.zone || forza) {
+      D.zone = (await fetch("zone.json", opz).then(r => r.json())).zone;
+      $("zona").innerHTML = D.zone.map(z => `<option value="${z.id}">${z.nome}</option>`).join("");
+    }
+    if (!D.zone.some(z => z.id === S.zona)) S.zona = D.zone[0].id;
+    $("zona").value = S.zona;
+    const [info, buf] = await Promise.all([
+      fetch(`dati_${S.zona}.json`, opz).then(r => r.json()), scaricaGrib(`dati_${S.zona}.grb2.gz`, forza)]);
     D.info = info;
     preparaDati(GRIB.leggi(buf), info.parametri || []);
     if (!D.tempi.length) throw new Error("nessun campo nel file");
-    const corse = Object.entries(info.corse || {}).map(([m, c]) =>
+    $("corse").textContent = Object.entries(info.corse || {}).map(([m, c]) =>
       `${m.replace("_", "-")} ${c.slice(6, 8)}/${c.slice(4, 6)} ${c.slice(8, 10)}Z`).join(" · ");
-    $("corse").textContent = corse;
+    $("corse").title = $("corse").textContent;
     $("cursore").max = D.tempi.length - 1;
     const ora = Date.now();
     S.indice = Math.max(0, D.tempi.findIndex(t => t >= ora - 1800e3));
-    if (!D.inquadrato && info.area) {
-      const a = info.area;
+    if (inquadra || !D.inquadrato) {
+      const a = info.zona;
       mappa.fitBounds([[a.lat_min, a.lon_min], [a.lat_max, a.lon_max]],
         { paddingTopLeft: [0, 50], paddingBottomRight: [0, window.innerWidth < 800 ? 150 : 120], animate: false });
       D.inquadrato = true;
@@ -565,6 +592,10 @@ async function carica(forza = false) {
       '<button class="btn" onclick="carica(true)">Riprova</button>';
   }
 }
+$("zona").onchange = e => { S.zona = e.target.value; salva("grib-zona", S.zona); popup.close(); carica(false, true); };
+$("modello").onclick = () => {
+  S.modello = S.modello === "ICON_2I" ? "ICON_EU" : "ICON_2I"; salva("grib-modello", S.modello); aggiorna();
+};
 carica();
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

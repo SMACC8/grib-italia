@@ -1,11 +1,11 @@
-name: GRIB Alto Adriatico
+name: GRIB Italia
 
 on:
   schedule:
     # orari in UTC (in Italia +1 d'inverno, +2 d'estate)
-    - cron: "20 6 * * *"    # corse 00 UTC di ICON-EU ed EWAM
+    - cron: "20 6 * * *"    # corse 00 UTC di ICON-2I, ICON-EU ed EWAM
     - cron: "20 11 * * *"   # corsa 06 UTC di ICON-EU
-    - cron: "20 18 * * *"   # corse 12 UTC di ICON-EU ed EWAM
+    - cron: "20 18 * * *"   # corse 12 UTC di ICON-2I, ICON-EU ed EWAM
   workflow_dispatch:        # avvio manuale dal sito o dall'app GitHub
   push:
     branches: [main]        # gira anche a ogni modifica del codice
@@ -22,7 +22,7 @@ concurrency:
 jobs:
   genera:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 55
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}

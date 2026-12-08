@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-GRIB Alto Adriatico - un "OpenSkiron fatto in casa".
+GRIB Italia - un "OpenSkiron fatto in casa".
 
-Scarica dal server Open Data del DWD (Deutscher Wetterdienst):
-  - ICON-EU (atmosfera). Dal dicembre 2026 il DWD lo pubblica solo sulla griglia
-    nativa triangolare: qui viene interpolato su una griglia regolare lat/lon.
-  - EWAM    (onde, griglia regolare 0.05 x 0.10 gradi): solo ritagliato.
-e produce file GRIB2 pronti per XyGrib, qtVlm, OpenCPN.
+Scarica, ritaglia per zone e pubblica file GRIB2 pronti per XyGrib, qtVlm, OpenCPN:
+  - ICON-2I (ItaliaMeteo-ARPAE, ~2 km, fino a +72 h): griglia regolare, solo ritagliato
+    (un punto ogni due, ~4 km: la risoluzione effettiva del modello resta).
+  - ICON-EU (DWD, ~7 km, fino a +120 h): dal dicembre 2026 solo su griglia nativa
+    triangolare, qui interpolato su griglia regolare 0.0625 gradi.
+  - EWAM    (DWD, onde, 0.05 x 0.10 gradi, fino a +78 h): solo ritagliato.
 
 Uso:  python3 grib_adriatico.py [cartella_output]
 Requisiti:  pip install eccodes numpy scipy
@@ -30,13 +31,29 @@ from scipy.spatial import Delaunay, cKDTree
 
 # ---------------------------------------------------------------- CONFIGURAZIONE
 
-AREA = {                      # Alto Adriatico (gradi decimali)
-    "nome": "AltoAdriatico",
-    "lat_min": 43.3, "lat_max": 46.0,
-    "lon_min": 11.8, "lon_max": 15.2,
-}
+# Zone (gradi decimali). Si sovrappongono un po', cosi' nessun tratto di costa resta sul bordo.
+ZONE = [
+    {"id": "AltoAdriatico",   "nome": "Alto Adriatico",   "lat_min": 43.3, "lat_max": 46.0, "lon_min": 11.8, "lon_max": 15.2},
+    {"id": "MedioAdriatico",  "nome": "Medio Adriatico",  "lat_min": 41.6, "lat_max": 44.0, "lon_min": 13.0, "lon_max": 17.6},
+    {"id": "BassoAdriatico",  "nome": "Basso Adriatico",  "lat_min": 39.6, "lat_max": 42.4, "lon_min": 15.0, "lon_max": 20.0},
+    {"id": "Ionio",           "nome": "Ionio",            "lat_min": 37.4, "lat_max": 40.6, "lon_min": 15.4, "lon_max": 19.6},
+    {"id": "Sicilia",         "nome": "Sicilia e Malta",  "lat_min": 35.2, "lat_max": 38.9, "lon_min": 11.2, "lon_max": 16.0},
+    {"id": "TirrenoSud",      "nome": "Tirreno Sud",      "lat_min": 37.8, "lat_max": 41.4, "lon_min": 12.2, "lon_max": 16.4},
+    {"id": "TirrenoCentro",   "nome": "Tirreno Centro",   "lat_min": 40.6, "lat_max": 43.9, "lon_min": 9.3,  "lon_max": 13.2},
+    {"id": "Sardegna",        "nome": "Sardegna",         "lat_min": 38.5, "lat_max": 42.5, "lon_min": 7.6,  "lon_max": 10.2},
+    {"id": "Ligure",          "nome": "Mar Ligure",       "lat_min": 42.4, "lat_max": 44.6, "lon_min": 7.0,  "lon_max": 10.6},
+]
 
 BASE = "https://opendata.dwd.de/weather"
+
+# ICON-2I (ItaliaMeteo-ARPAE): un file per variabile con tutte le scadenze, corse 00/12 UTC
+ICON2I = {
+    "nome": "ICON_2I",
+    "url": "https://meteohub.agenziaitaliameteo.it/nwp/ICON-2I_SURFACE_PRESSURE_LEVELS/",
+    "variabili": ["U_10M", "V_10M", "VMAX_10M", "PMSL", "TOT_PREC", "CLCT", "T_2M"],
+    "ore_min": 72,
+    "diradamento": 2,                 # un punto ogni 2: 0.05 x 0.04 gradi
+}
 
 # ICON-EU (nuovo schema DWD "v1", griglia nativa). Corse ogni 3 h; quelle delle
 # 00/06/12/18 arrivano a +120 h. Teniamo orario fino a +78 h, poi ogni 3 h.
@@ -46,16 +63,7 @@ ICON = {
     "elenco_corse": BASE + "/nwp/v1/m/icon-eu/p/{par}/r/",
     "ore_max": 120,
     "passo_griglia": 0.0625,          # gradi, circa 7 km come il vecchio ICON-EU
-    "variabili": [
-        "U_10M", "V_10M",     # vento a 10 m
-        "VMAX_10M",           # raffiche
-        "PMSL",               # pressione al livello del mare
-        "TOT_PREC",           # precipitazione cumulata
-        "CLCT",               # copertura nuvolosa totale
-        "T_2M",               # temperatura a 2 m
-        "RELHUM_2M",          # umidita' relativa a 2 m
-        "CAPE_ML",            # CAPE (instabilita', temporali)
-    ],
+    "variabili": ["U_10M", "V_10M", "VMAX_10M", "PMSL", "TOT_PREC", "CLCT", "T_2M", "RELHUM_2M", "CAPE_ML"],
 }
 
 # EWAM: corse 00/12 UTC, fino a +78 h orario
@@ -80,12 +88,12 @@ def scarica(url, tentativi=TENTATIVI):
     """Scarica un URL e restituisce i byte (con qualche tentativo in caso di errore)."""
     for n in range(tentativi):
         try:
-            with urllib.request.urlopen(url, timeout=120) as r:
+            with urllib.request.urlopen(url, timeout=300) as r:
                 return r.read()
         except Exception:
             if n == tentativi - 1:
                 raise
-            time.sleep(2 * (n + 1))
+            time.sleep(3 * (n + 1))
 
 
 def voci(url):
@@ -141,9 +149,9 @@ def messaggio_regolare(h_modello, lat, lon, valori):
         ec.codes_set(n, "latitudeOfLastGridPointInDegrees", float(lat[-1]))
         ec.codes_set(n, "longitudeOfLastGridPointInDegrees", float(lon[-1] % 360.0))
         if len(lon) > 1:
-            ec.codes_set(n, "iDirectionIncrementInDegrees", float(lon[1] - lon[0]))
+            ec.codes_set(n, "iDirectionIncrementInDegrees", float(round(lon[1] - lon[0], 6)))
         if len(lat) > 1:
-            ec.codes_set(n, "jDirectionIncrementInDegrees", float(lat[1] - lat[0]))
+            ec.codes_set(n, "jDirectionIncrementInDegrees", float(round(lat[1] - lat[0], 6)))
         ec.codes_set(n, "resolutionAndComponentFlags", 48)   # vento rispetto a nord/est
         v = np.asarray(valori, dtype=float).ravel()
         if np.isnan(v).any():
@@ -156,11 +164,11 @@ def messaggio_regolare(h_modello, lat, lon, valori):
         ec.codes_release(n)
 
 
-# ---------------------------------------------------------------- EWAM (griglia regolare: solo ritaglio)
-
-
-def ritaglia(msg_bytes, area):
-    """Ritaglia un messaggio GRIB2 su griglia regolare lat/lon."""
+def ritaglia(msg_bytes, zone, passo=1):
+    """
+    Ritaglia un messaggio GRIB2 su griglia regolare lat/lon per ogni zona.
+    passo=2 tiene un punto ogni due. Restituisce {id_zona: byte del messaggio}.
+    """
     h = ec.codes_new_from_message(msg_bytes)
     try:
         if ec.codes_get(h, "gridType") != "regular_ll":
@@ -173,29 +181,83 @@ def ritaglia(msg_bytes, area):
         j_pos = ec.codes_get(h, "jScansPositively")
         if ec.codes_get(h, "iScansNegatively"):
             raise ValueError("scansione est->ovest non gestita")
-
-        if ec.codes_get(h, "bitmapPresent"):
+        bitmap = ec.codes_get(h, "bitmapPresent")
+        if bitmap:
             ec.codes_set(h, "missingValue", 9999.0)
         vals = ec.codes_get_values(h).reshape(nj, ni)
-        vals = np.where(vals == 9999.0, np.nan, vals) if ec.codes_get(h, "bitmapPresent") else vals
+        if bitmap:
+            vals = np.where(vals == 9999.0, np.nan, vals)
 
         lats = lat1 + (np.arange(nj) * dlat if j_pos else -np.arange(nj) * dlat)
         lons = ((lon1 + 180.0) % 360.0) - 180.0 + np.arange(ni) * dlon
+        if not j_pos:                              # tutto da sud a nord
+            vals, lats = vals[::-1], lats[::-1]
 
-        eps = 1e-6
-        rj = np.where((lats >= area["lat_min"] - eps) & (lats <= area["lat_max"] + eps))[0]
-        ri = np.where((lons >= area["lon_min"] - eps) & (lons <= area["lon_max"] + eps))[0]
-        if len(rj) < 2 or len(ri) < 2:
-            raise ValueError("l'area richiesta e' fuori dalla griglia del modello")
-
-        sub = vals[rj[0]:rj[-1] + 1, ri[0]:ri[-1] + 1]
-        sub_lat = lats[rj[0]:rj[-1] + 1]
-        if not j_pos:                       # porta tutto da sud a nord
-            sub, sub_lat = sub[::-1], sub_lat[::-1]
-        return messaggio_regolare(h, np.round(sub_lat, 6),
-                                  np.round(lons[ri[0]:ri[-1] + 1], 6), sub)
+        out, eps = {}, 1e-6
+        for z in zone:
+            rj = np.where((lats >= z["lat_min"] - eps) & (lats <= z["lat_max"] + eps))[0]
+            ri = np.where((lons >= z["lon_min"] - eps) & (lons <= z["lon_max"] + eps))[0]
+            if len(rj) < 2 or len(ri) < 2:
+                continue                           # zona fuori dal dominio del modello
+            sj = slice(rj[0], rj[-1] + 1, passo)
+            si = slice(ri[0], ri[-1] + 1, passo)
+            out[z["id"]] = messaggio_regolare(h, np.round(lats[sj], 6), np.round(lons[si], 6), vals[sj, si])
+        return out
     finally:
         ec.codes_release(h)
+
+
+# ---------------------------------------------------------------- ICON-2I (ItaliaMeteo)
+
+
+def elabora_icon2i(zone):
+    print("\n== ICON-2I ==")
+    base = ICON2I["url"]
+    corse = sorted([c for c in voci(base) if re.match(r"\d{10}$", c)], reverse=True)
+    scelta = None
+    for run in corse[:4]:
+        try:
+            file = {}
+            for var in ICON2I["variabili"]:
+                nomi = [n for n in voci(f"{base}{run}/{var}/") if n.endswith((".grib", ".grib2"))]
+                if not nomi:
+                    raise RuntimeError(f"{var} mancante")
+                file[var] = f"{base}{run}/{var}/{nomi[0]}"
+            scelta = (run, file)
+            break
+        except Exception as e:
+            print(f"  corsa {run} incompleta ({e}), provo la precedente")
+    if not scelta:
+        raise RuntimeError("nessuna corsa ICON-2I completa")
+    run, file = scelta
+    print(f"  corsa {run} UTC, {len(file)} variabili (file con tutte le scadenze)")
+
+    def lavora(var):
+        risultati = []
+        for m in messaggi(scarica(file[var])):
+            h = ec.codes_new_from_message(m)
+            try:
+                passo = ec.codes_get(h, "endStep")
+            finally:
+                ec.codes_release(h)
+            risultati.append((var, passo, {k: [v] for k, v in ritaglia(m, zone, ICON2I["diradamento"]).items()}))
+        return risultati
+
+    tutti, errori = [], 0
+    with cf.ThreadPoolExecutor(3) as ex:                 # file da ~85 MB: pochi alla volta
+        for fut in cf.as_completed([ex.submit(lavora, v) for v in ICON2I["variabili"]]):
+            try:
+                tutti += fut.result()
+            except Exception as e:
+                errori += 1
+                print(f"  ! errore: {e}")
+    passi = sorted({p for _, p, _ in tutti})
+    if passi and max(passi) < ICON2I["ore_min"]:
+        print(f"  ! attenzione: arriva solo a +{max(passi)} h")
+    return run, raccogli(tutti, ICON2I["variabili"], errori)
+
+
+# ---------------------------------------------------------------- EWAM (onde, griglia regolare)
 
 
 def ewam_ultima_corsa():
@@ -222,7 +284,7 @@ def ewam_ultima_corsa():
     raise RuntimeError("nessuna corsa EWAM completa")
 
 
-def elabora_ewam(area):
+def elabora_ewam(zone):
     print("\n== EWAM ==")
     data, run = ewam_ultima_corsa()
     lavori = []
@@ -240,8 +302,11 @@ def elabora_ewam(area):
 
     def lavora(item):
         var, passo, url = item
-        grezzo = bz2.decompress(scarica(url))
-        return var, passo, [ritaglia(m, area) for m in messaggi(grezzo)]
+        per_zona = {}
+        for m in messaggi(bz2.decompress(scarica(url))):
+            for k, v in ritaglia(m, zone).items():
+                per_zona.setdefault(k, []).append(v)
+        return var, passo, per_zona
 
     return data, esegui(lavori, lavora, EWAM["variabili"])
 
@@ -322,7 +387,7 @@ class Interpolatore:
         return np.sum(v[self.vertici] * self.pesi, axis=1).reshape(self.forma)
 
 
-def elabora_icon(area):
+def elabora_icon(zone):
     print("\n== ICON-EU ==")
     run, passi = icon_ultima_corsa()
     passi = [p for p in passi if p <= 78 or p % 3 == 0]
@@ -331,22 +396,27 @@ def elabora_icon(area):
 
     clat = valori_campo(scarica(icon_url("CLAT", run, 0)))
     clon = valori_campo(scarica(icon_url("CLON", run, 0)))
-    interp = Interpolatore(clat, clon, area, ICON["passo_griglia"])
-    print(f"  {len(interp.sel)} triangoli nell'area -> griglia {interp.forma[1]}x{interp.forma[0]}")
+    interp = {}
+    for z in zone:
+        try:
+            interp[z["id"]] = Interpolatore(clat, clon, z, ICON["passo_griglia"])
+        except ValueError as e:
+            print(f"  ! zona {z['id']} saltata: {e}")
 
     lavori = [(par, p, icon_url(par, run, p)) for par in ICON["variabili"] for p in passi]
 
     def lavora(item):
         par, passo, url = item
-        out = []
+        per_zona = {}
         for m in messaggi(scarica(url)):
             h = ec.codes_new_from_message(m)
             try:
-                campo = interp(ec.codes_get_values(h))
-                out.append(messaggio_regolare(h, interp.lat, interp.lon, campo))
+                valori = ec.codes_get_values(h)
+                for zid, f in interp.items():
+                    per_zona.setdefault(zid, []).append(messaggio_regolare(h, f.lat, f.lon, f(valori)))
             finally:
                 ec.codes_release(h)
-        return par, passo, out
+        return par, passo, per_zona
 
     return data, esegui(lavori, lavora, ICON["variabili"])
 
@@ -364,16 +434,27 @@ def esegui(lavori, funzione, ordine_variabili):
                 errori += 1
                 if errori <= 5:
                     print(f"  ! errore: {e}")
+    return raccogli(risultati, ordine_variabili, errori)
+
+
+def raccogli(risultati, ordine_variabili, errori):
+    """Da [(variabile, passo, {zona: [messaggi]})] a {zona: byte}, ordinati per scadenza e variabile."""
     ordine = {v: i for i, v in enumerate(ordine_variabili)}
-    risultati.sort(key=lambda r: (r[1], ordine[r[0]]))       # per scadenza, poi variabile
-    dati = b"".join(m for _, _, msgs in risultati for m in msgs)
-    print(f"  {len(risultati)} campi elaborati, {errori} errori, {len(dati)/1e6:.1f} MB")
-    riepilogo(dati)
-    return dati
+    risultati.sort(key=lambda r: (r[1], ordine[r[0]]))
+    per_zona = {}
+    for _, _, d in risultati:
+        for zid, msgs in d.items():
+            per_zona.setdefault(zid, []).extend(msgs)
+    out = {zid: b"".join(m) for zid, m in per_zona.items()}
+    tot = sum(len(b) for b in out.values())
+    print(f"  {len(risultati)} campi elaborati, {errori} errori, {len(out)} zone, {tot/1e6:.1f} MB in tutto")
+    if out:
+        riepilogo(next(iter(out.values())))
+    return out
 
 
 def riepilogo(dati):
-    """Stampa minimo e massimo di ogni variabile: un controllo a occhio nel registro."""
+    """Stampa minimo e massimo di ogni variabile (prima zona): un controllo a occhio nel registro."""
     st = {}
     for m in messaggi(dati):
         h = ec.codes_new_from_message(m)
@@ -392,106 +473,103 @@ def riepilogo(dati):
         print(f"    {k:22s} {n:4d} campi  min {a:10.2f}  max {b:10.2f}")
 
 
-def main():
-    out_dir = sys.argv[1] if len(sys.argv) > 1 else "output"
-    os.makedirs(out_dir, exist_ok=True)
-    a = AREA["nome"]
-
-    prodotti = []
-    for nome_mod, funzione in (("ICON_EU", elabora_icon), ("EWAM", elabora_ewam)):
-        try:
-            data, dati = funzione(AREA)
-        except Exception as e:
-            print(f"  !! {nome_mod} non elaborato: {e}")
-            continue
-        if not dati:
-            continue
-        nome = f"{a}_{nome_mod}.grb2"
-        with open(os.path.join(out_dir, nome), "wb") as f:
-            f.write(dati)
-        prodotti.append((nome_mod, data, nome, dati))
-
-    if not prodotti:
-        print("Nessun dato prodotto.")
-        sys.exit(1)
-
-    # file unico atmosfera + onde, come gli ICON_EU_EWAM di OpenSkiron
-    if len(prodotti) == 2:
-        nome = f"{a}_ICON_EU_EWAM.grb2"
-        tutto = prodotti[0][3] + prodotti[1][3]
-        with open(os.path.join(out_dir, nome), "wb") as f:
-            f.write(tutto)
-        prodotti.append(("ICON_EU+EWAM", f"{prodotti[0][1]} / {prodotti[1][1]}", nome, tutto))
-
-    # versioni compresse .bz2 (XyGrib e qtVlm le aprono direttamente)
-    for _, _, nome, dati in prodotti:
-        with open(os.path.join(out_dir, nome + ".bz2"), "wb") as f:
-            f.write(bz2.compress(dati, 9))
-
-    scrivi_dati_viewer(out_dir, prodotti)
-    scrivi_indice(out_dir, prodotti)
-    print("\nFatto.")
-
-
-def scrivi_dati_viewer(out_dir, prodotti):
-    """
-    Per il viewer web: tutti i campi in un GRIB compresso gzip (il browser lo
-    scompatta da solo) e un piccolo catalogo con il nome di ogni messaggio.
-    """
-    singoli = [p for p in prodotti if "+" not in p[0]]
-    dati = b"".join(p[3] for p in singoli)
-    nomi = []
+def nomi_corti(dati):
+    out = []
     for m in messaggi(dati):
         h = ec.codes_new_from_message(m)
         try:
-            nomi.append(ec.codes_get(h, "shortName"))
+            out.append(ec.codes_get(h, "shortName"))
         finally:
             ec.codes_release(h)
-    with open(os.path.join(out_dir, "dati.grb2.gz"), "wb") as f:
-        f.write(gzip.compress(dati, 9))
-    with open(os.path.join(out_dir, "dati.grb2"), "wb") as f:
-        f.write(dati)
-    catalogo = {
-        "area": AREA,
-        "aggiornato": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
-        "corse": {p[0]: p[1] for p in singoli},
-        "parametri": nomi,
-    }
-    with open(os.path.join(out_dir, "dati.json"), "w", encoding="utf-8") as f:
-        json.dump(catalogo, f, ensure_ascii=False)
+    return out
 
 
-def scrivi_indice(out_dir, prodotti):
-    """Pagina web semplice con i link ai file, comoda da telefono."""
+def main():
+    out_dir = sys.argv[1] if len(sys.argv) > 1 else "output"
+    os.makedirs(out_dir, exist_ok=True)
+
+    modelli = {}                       # nome -> (corsa, {zona: byte})
+    for nome, funzione in (("ICON_2I", elabora_icon2i), ("ICON_EU", elabora_icon), ("EWAM", elabora_ewam)):
+        try:
+            data, per_zona = funzione(ZONE)
+            if per_zona:
+                modelli[nome] = (data, per_zona)
+        except Exception as e:
+            print(f"  !! {nome} non elaborato: {e}")
+    if not modelli:
+        print("Nessun dato prodotto.")
+        sys.exit(1)
+
+    elenco = []
+    for z in ZONE:
+        zid = z["id"]
+        presenti = [(n, d, pz[zid]) for n, (d, pz) in modelli.items() if zid in pz]
+        if not presenti:
+            continue
+        file = []
+        for nome, data, dati in presenti:
+            file.append(scrivi_grib(out_dir, f"{zid}_{nome}.grb2", dati, nome, data))
+        if len(presenti) > 1:            # tutto in un file, come gli ICON_EU_EWAM di OpenSkiron
+            tutto = b"".join(d for _, _, d in presenti)
+            file.append(scrivi_grib(out_dir, f"{zid}_tutti.grb2", tutto,
+                                    " + ".join(n for n, _, _ in presenti), ""))
+
+        # per il viewer: tutti i campi in un GRIB gzip + catalogo con modello e nome di ogni messaggio
+        tutto = b"".join(d for _, _, d in presenti)
+        catalogo = {
+            "zona": z,
+            "aggiornato": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
+            "corse": {n: d for n, d, _ in presenti},
+            "parametri": [[n, s] for n, _, d in presenti for s in nomi_corti(d)],
+        }
+        with open(os.path.join(out_dir, f"dati_{zid}.grb2.gz"), "wb") as f:
+            f.write(gzip.compress(tutto, 9))
+        with open(os.path.join(out_dir, f"dati_{zid}.json"), "w", encoding="utf-8") as f:
+            json.dump(catalogo, f, ensure_ascii=False)
+        elenco.append((z, file))
+
+    with open(os.path.join(out_dir, "zone.json"), "w", encoding="utf-8") as f:
+        json.dump({"zone": [z for z, _ in elenco],
+                   "corse": {n: d for n, (d, _) in modelli.items()}}, f, ensure_ascii=False)
+    scrivi_indice(out_dir, elenco, modelli)
+    print("\nFatto.")
+
+
+def scrivi_grib(out_dir, nome, dati, modello, data):
+    """Scrive il GRIB compresso .bz2 (XyGrib, qtVlm e OpenCPN lo aprono direttamente)."""
+    with open(os.path.join(out_dir, nome + ".bz2"), "wb") as f:
+        f.write(bz2.compress(dati, 9))
+    return (modello, data, nome, os.path.getsize(os.path.join(out_dir, nome + ".bz2")))
+
+
+def scrivi_indice(out_dir, elenco, modelli):
+    """Pagina con i link ai file, divisa per zona."""
     ora = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    righe = []
-    for modello, data, nome, dati in prodotti:
-        dim = os.path.getsize(os.path.join(out_dir, nome + ".bz2")) / 1e6
-        righe.append(
-            f"<tr><td>{modello}</td><td>{data}</td>"
-            f'<td><a href="{nome}.bz2">{nome}.bz2</a> ({dim:.1f} MB)</td>'
-            f'<td><a href="{nome}">.grb2</a></td></tr>'
-        )
-    a = AREA
+    corse = " &middot; ".join(f"{n.replace('_', '-')} {d}" for n, (d, _) in modelli.items())
+    blocchi = []
+    for z, file in elenco:
+        righe = "".join(
+            f'<tr><td>{m.replace("_", "-")}</td><td><a href="{n}.bz2">{n}.bz2</a></td>'
+            f'<td>{s/1e6:.1f} MB</td></tr>' for m, _, n, s in file)
+        blocchi.append(f"<h2>{z['nome']}</h2><p class=a>{z['lat_min']}&ndash;{z['lat_max']}&deg;N, "
+                       f"{z['lon_min']}&ndash;{z['lon_max']}&deg;E</p><table>{righe}</table>")
     html = f"""<!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GRIB {a['nome']}</title>
+<title>GRIB Italia - file</title>
 <style>
  body{{font-family:-apple-system,system-ui,sans-serif;margin:1.2em;max-width:46em;color:#1b2a3a}}
- table{{border-collapse:collapse;width:100%}} td,th{{padding:.5em;border-bottom:1px solid #ddd;text-align:left}}
+ table{{border-collapse:collapse;width:100%}} td{{padding:.4em;border-bottom:1px solid #ddd;text-align:left}}
+ h2{{margin:1.4em 0 .1em;font-size:1.15em}} .a{{margin:0 0 .4em;color:#666;font-size:.85em}}
  a{{color:#0b5cad}} small{{color:#666}}
 </style></head><body>
 <p><a href="./">&larr; Mappa</a></p>
-<h1>GRIB {a['nome']}</h1>
-<p>Area: {a['lat_min']}&ndash;{a['lat_max']}&deg;N, {a['lon_min']}&ndash;{a['lon_max']}&deg;E<br>
-Aggiornato: {ora}</p>
-<table><tr><th>Modello</th><th>Corsa (UTC)</th><th>File</th><th></th></tr>
-{''.join(righe)}
-</table>
-<p><small>Dati: Deutscher Wetterdienst (DWD) Open Data, CC BY 4.0. ICON-EU interpolato
-dalla griglia nativa a griglia regolare {ICON['passo_griglia']}&deg;; EWAM solo ritagliato.
-Solo uso informativo: non sostituisce i bollettini ufficiali.</small></p>
+<h1>GRIB Italia</h1>
+<p>Corse (UTC): {corse}<br>Aggiornato: {ora}</p>
+{''.join(blocchi)}
+<p><small>Fonti: ItaliaMeteo-ARPAE via MeteoHub (ICON-2I, un punto ogni due della griglia originale);
+Deutscher Wetterdienst Open Data, CC BY 4.0 (ICON-EU interpolato dalla griglia nativa a {ICON['passo_griglia']}&deg;,
+EWAM ritagliato). Solo uso informativo: non sostituisce i bollettini ufficiali.</small></p>
 </body></html>
 """
     with open(os.path.join(out_dir, "file.html"), "w", encoding="utf-8") as f:
