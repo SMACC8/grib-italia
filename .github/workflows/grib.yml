@@ -2,11 +2,9 @@ name: GRIB Italia
 
 on:
   schedule:
-    # orari in UTC (in Italia +1 d'inverno, +2 d'estate)
-    - cron: "20 6 * * *"    # corse 00 UTC di ICON-2I, ICON-EU ed EWAM
-    - cron: "20 11 * * *"   # corsa 06 UTC di ICON-EU
-    - cron: "20 18 * * *"   # corse 12 UTC di ICON-2I, ICON-EU ed EWAM
-  workflow_dispatch:        # avvio manuale dal sito o dall'app GitHub
+    # ogni ora un controllo di pochi secondi; i file si rifanno solo se c'e' una corsa nuova
+    - cron: "17 * * * *"
+  workflow_dispatch:        # avvio manuale dal sito o dall'app GitHub: rigenera sempre
   push:
     branches: [main]        # gira anche a ogni modifica del codice
 
@@ -20,7 +18,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  controlla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      novita: ${{ steps.c.outputs.novita }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'schedule'
+      - uses: actions/setup-python@v5
+        if: github.event_name == 'schedule'
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Installa librerie
+        if: github.event_name == 'schedule'
+        run: pip install -r requirements.txt
+      - name: C'e' una corsa nuova?
+        id: c
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            python grib_adriatico.py --controlla
+          else
+            echo "novita=true" >> "$GITHUB_OUTPUT"
+          fi
+
   genera:
+    needs: controlla
+    if: needs.controlla.outputs.novita == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     environment:
@@ -32,6 +57,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
 
       - name: Installa librerie
         run: pip install -r requirements.txt

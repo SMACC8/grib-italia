@@ -37,9 +37,10 @@ offline con l'ultima previsione scaricata per ogni zona aperta.
 ## Come funziona
 
 - `grib_adriatico.py` — scarica, ritaglia/interpola, scrive i file.
-- `.github/workflows/grib.yml` — lo fa girare su GitHub 3 volte al giorno
-  (06:20, 11:20, 18:20 UTC) e pubblica il risultato su GitHub Pages.
-  Si può lanciare a mano da **Actions → Run workflow**.
+- `.github/workflows/grib.yml` — su GitHub, ogni ora, un controllo di pochi secondi
+  (`grib_adriatico.py --controlla`) guarda se il DWD o ItaliaMeteo hanno pubblicato una corsa
+  più recente di quelle sul sito; solo in quel caso rifà i file e li pubblica su GitHub Pages.
+  Si può lanciare a mano (rigenera sempre) da **Actions → GRIB Italia → Run workflow**.
 
 Uso sul computer: `pip install eccodes numpy scipy` e poi `python3 grib_adriatico.py`.
 

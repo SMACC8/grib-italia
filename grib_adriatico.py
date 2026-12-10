@@ -211,8 +211,8 @@ def ritaglia(msg_bytes, zone, passo=1):
 # ---------------------------------------------------------------- ICON-2I (ItaliaMeteo)
 
 
-def elabora_icon2i(zone):
-    print("\n== ICON-2I ==")
+def icon2i_ultima_corsa():
+    """Corsa ICON-2I piu' recente con tutte le variabili. Restituisce ('2026120800', {var: url})."""
     base = ICON2I["url"]
     corse = sorted([c for c in voci(base) if re.match(r"\d{10}$", c)], reverse=True)
     scelta = None
@@ -230,7 +230,12 @@ def elabora_icon2i(zone):
             print(f"  corsa {run} incompleta ({e}), provo la precedente")
     if not scelta:
         raise RuntimeError("nessuna corsa ICON-2I completa")
-    run, file = scelta
+    return scelta
+
+
+def elabora_icon2i(zone):
+    print("\n== ICON-2I ==")
+    run, file = icon2i_ultima_corsa()
     print(f"  corsa {run} UTC, {len(file)} variabili (file con tutte le scadenze)")
 
     def lavora(var):
@@ -486,7 +491,41 @@ def nomi_corti(dati):
     return out
 
 
+SITO = os.environ.get("SITO", "https://smacc8.github.io/grib-italia/")
+
+
+def controlla():
+    """
+    Controllo veloce (pochi secondi): c'e' una corsa piu' recente di quelle pubblicate sul sito?
+    Scrive novita=true/false per GitHub Actions. In caso di dubbio risponde true.
+    """
+    try:
+        pubblicate = json.loads(scarica(SITO + "zone.json")).get("corse", {})
+    except Exception as e:
+        print(f"sito non leggibile ({e}): rigenero")
+        pubblicate = {}
+    disponibili = {}
+    for nome, f in (("ICON_2I", lambda: icon2i_ultima_corsa()[0]),
+                    ("ICON_EU", lambda: (lambda r: r[0:4] + r[5:7] + r[8:10] + r[11:13])(icon_ultima_corsa()[0])),
+                    ("EWAM", lambda: ewam_ultima_corsa()[0])):
+        try:
+            disponibili[nome] = f()
+        except Exception as e:
+            print(f"  {nome}: non verificabile ({e})")
+    nuove = [n for n, c in disponibili.items() if c > pubblicate.get(n, "")]
+    for n in ("ICON_2I", "ICON_EU", "EWAM"):
+        print(f"  {n:8s} pubblicata {pubblicate.get(n, '-'):>10}   disponibile {disponibili.get(n, '?'):>10}")
+    novita = bool(nuove) or not pubblicate
+    print("Novita':", ", ".join(nuove) if nuove else ("sito vuoto" if not pubblicate else "nessuna"))
+    uscita = os.environ.get("GITHUB_OUTPUT")
+    if uscita:
+        with open(uscita, "a") as f:
+            f.write(f"novita={'true' if novita else 'false'}\n")
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--controlla":
+        return controlla()
     out_dir = sys.argv[1] if len(sys.argv) > 1 else "output"
     os.makedirs(out_dir, exist_ok=True)
 
