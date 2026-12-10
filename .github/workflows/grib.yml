@@ -48,6 +48,16 @@ jobs:
 
       - name: Pubblica su GitHub Pages
         id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      # a volte i server di GitHub rispondono male: si aspetta un po' e si riprova
+      - name: Attendi prima di riprovare
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 120
+
+      - name: Pubblica su GitHub Pages (secondo tentativo)
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
       # GitHub sospende le esecuzioni programmate dopo 60 giorni senza attivita'
