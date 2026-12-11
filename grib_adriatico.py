@@ -547,15 +547,17 @@ def main():
         presenti = [(n, d, pz[zid]) for n, (d, pz) in modelli.items() if zid in pz]
         if not presenti:
             continue
+        # stessa precisione per i file da scaricare e per il viewer: piu' leggeri, stessa sostanza
+        leggeri = [(n, d, *alleggerisci(b)) for n, d, b in presenti]
         file = []
-        for nome, data, dati in presenti:
+        for nome, data, dati, _ in leggeri:
             file.append(scrivi_grib(out_dir, f"{zid}_{nome}.grb2", dati, nome, data))
-        if len(presenti) > 1:            # tutto in un file, come gli ICON_EU_EWAM di OpenSkiron
-            tutto = b"".join(d for _, _, d in presenti)
+        if len(leggeri) > 1:             # tutto in un file, come gli ICON_EU_EWAM di OpenSkiron
+            tutto = b"".join(d for _, _, d, _ in leggeri)
             file.append(scrivi_grib(out_dir, f"{zid}_tutti.grb2", tutto,
-                                    " + ".join(n for n, _, _ in presenti), ""))
+                                    " + ".join(n for n, _, _, _ in leggeri), ""))
 
-        scrivi_dati_viewer(out_dir, z, presenti)
+        scrivi_dati_viewer(out_dir, z, leggeri)
         elenco.append((z, file))
 
     with open(os.path.join(out_dir, "zone.json"), "w", encoding="utf-8") as f:
@@ -605,11 +607,10 @@ def scrivi_dati_viewer(out_dir, z, presenti):
     catalogo = {
         "zona": z,
         "aggiornato": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
-        "corse": {n: d for n, d, _ in presenti},
+        "corse": {n: d for n, d, _, _ in presenti},
         "modelli": {},
     }
-    for nome, _, dati in presenti:
-        leggero, nomi = alleggerisci(dati)
+    for nome, _, leggero, nomi in presenti:
         impronta = hashlib.sha1(leggero).hexdigest()[:10]
         file = f"dati_{zid}_{nome}_{impronta}.grb2.gz"
         with open(os.path.join(out_dir, file), "wb") as f:
@@ -621,10 +622,13 @@ def scrivi_dati_viewer(out_dir, z, presenti):
 
 
 def scrivi_grib(out_dir, nome, dati, modello, data):
-    """Scrive il GRIB compresso .bz2 (XyGrib, qtVlm e OpenCPN lo aprono direttamente)."""
-    with open(os.path.join(out_dir, nome + ".bz2"), "wb") as f:
-        f.write(bz2.compress(dati, 9))
-    return (modello, data, nome, os.path.getsize(os.path.join(out_dir, nome + ".bz2")))
+    """
+    Scrive il GRIB2 cosi' com'e', senza .bz2: qtVlm non apre i GRIB compressi in bz2,
+    e il GRIB2 e' gia' compresso al suo interno.
+    """
+    with open(os.path.join(out_dir, nome), "wb") as f:
+        f.write(dati)
+    return (modello, data, nome, len(dati))
 
 
 def scrivi_indice(out_dir, elenco, modelli):
@@ -634,7 +638,7 @@ def scrivi_indice(out_dir, elenco, modelli):
     blocchi = []
     for z, file in elenco:
         righe = "".join(
-            f'<tr><td>{m.replace("_", "-")}</td><td><a href="{n}.bz2">{n}.bz2</a></td>'
+            f'<tr><td>{m.replace("_", "-")}</td><td><a href="{n}" download>{n}</a></td>'
             f'<td>{s/1e6:.1f} MB</td></tr>' for m, _, n, s in file)
         blocchi.append(f"<h2>{z['nome']}</h2><p class=a>{z['lat_min']}&ndash;{z['lat_max']}&deg;N, "
                        f"{z['lon_min']}&ndash;{z['lon_max']}&deg;E</p><table>{righe}</table>")

@@ -23,8 +23,9 @@ Note:
 Alto, Medio e Basso Adriatico, Ionio, Sicilia e Malta, Tirreno Sud, Tirreno Centro,
 Sardegna, Mar Ligure. I limiti sono in cima a `grib_adriatico.py` (`ZONE`) e si cambiano lì.
 
-Per ogni zona: un file per modello e un file `_tutti` con tutto insieme, compressi `.bz2`
-(XyGrib, qtVlm e OpenCPN li aprono direttamente). Elenco in `file.html`.
+Per ogni zona: un file `.grb2` per modello e un file `_tutti` con tutto insieme
+(niente `.bz2`: qtVlm non lo apre, e il GRIB2 è già compresso al suo interno). Precisione:
+0,1 m/s per il vento, 10 Pa per la pressione, 1 cm per le onde. Elenco in `file.html`.
 
 ## Viewer
 
